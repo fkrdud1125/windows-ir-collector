@@ -1,0 +1,9 @@
+﻿# 도구 바이너리 (tools/Get-Tools.ps1 로 사전 준비 단계에서 내려받음)
+tools/*.exe
+tools/*.dll
+tools/*.zip
+tools/bin/
+
+# 수집 결과 폴더
+output/
+IR_*/
