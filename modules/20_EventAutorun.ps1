@@ -1060,6 +1060,66 @@ function Invoke-EAHostsCollection {
 
 #endregion
 
+#region users - PowerShell history
+
+<#
+.SYNOPSIS
+    사용자별 PSReadLine 기록 파일(*_history.txt)을 users\<사용자명>_<RID>\로 원래 이름 그대로 복사한다.
+.DESCRIPTION
+    collect.json PowerShellHistory.Enabled=false: 한 행 UNSUPPORTED, Reason 'disabled by config (PowerShellHistory.Enabled=false)'.
+    사용자마다 한 행(ItemName powershell_history_<폴더명>, OutputFile은 사용자 폴더). 고아 프로필도 포함(파일 기반이라 하이브와 무관).
+    파일 없음: ABSENT. 모두 복사: SUCCESS(RecordCount=파일 수). 일부만: PARTIAL. 모두 실패: FAILED.
+.PARAMETER Context
+    New-IRContext 결과(Config 사용).
+.PARAMETER UserInfo
+    Invoke-IRModule이 만든 사용자 정보 {Users, UserError}.
+.OUTPUTS
+    없음(collection_log·acquisition 기록).
+#>
+function Invoke-EAPowerShellHistoryCollection {
+    param([pscustomobject]$Context, [pscustomobject]$UserInfo)
+    $enabled = $true
+    $cfg = $Context.Config.PSObject.Properties['PowerShellHistory']
+    if ($cfg -and $cfg.Value -and $cfg.Value.PSObject.Properties['Enabled']) { $enabled = [bool]$cfg.Value.Enabled }
+    if (-not $enabled) {
+        Invoke-IRCollectionItem -ItemId 'FR-04' -ItemName 'powershell_history' -Source 'collect.json PowerShellHistory' -ScriptBlock {
+            @{ Status = 'UNSUPPORTED'; RecordCount = 0; Reason = 'disabled by config (PowerShellHistory.Enabled=false)'; OutputFile = '' }
+        }
+        return
+    }
+    if ($UserInfo.UserError) {
+        $reason = $UserInfo.UserError
+        Invoke-IRCollectionItem -ItemId 'FR-04' -ItemName 'powershell_history' -Source 'Get-IRTargetUser' -ScriptBlock {
+            @{ Status = 'FAILED'; RecordCount = 0; Reason = ('QueryFailed: ' + $reason); OutputFile = '' }
+        }
+        return
+    }
+
+    foreach ($u in @($UserInfo.Users)) {
+        $dir = Join-Path $u.ProfilePath 'AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine'
+        $userRel = '20_event_autorun\users\' + $u.FolderName
+        Invoke-IRCollectionItem -ItemId 'FR-04' -ItemName ('powershell_history_' + $u.FolderName) -Source $dir -ScriptBlock {
+            if (-not [IO.Directory]::Exists($dir)) {
+                return @{ Status = 'ABSENT'; RecordCount = 0; Reason = 'TargetAbsent: PSReadLine folder not found'; OutputFile = '' }
+            }
+            $files = @(Get-ChildItem -LiteralPath $dir -Filter '*_history.txt' -Force -File -ErrorAction Stop)
+            if ($files.Count -eq 0) {
+                return @{ Status = 'ABSENT'; RecordCount = 0; Reason = 'TargetAbsent: no *_history.txt'; OutputFile = '' }
+            }
+            $ok = 0
+            $errors = New-Object System.Collections.Generic.List[string]
+            foreach ($f in $files) {
+                $c = Copy-IRFile -SourcePath $f.FullName -RelativeDestination ($userRel + '\' + $f.Name) -ItemId 'FR-04'
+                if ($c.Success) { $ok++ } else { $errors.Add(('{0} ({1}: {2})' -f $f.Name, $c.ErrorCode, $c.Message)) }
+            }
+            $status = if ($ok -eq $files.Count) { 'SUCCESS' } elseif ($ok -gt 0) { 'PARTIAL' } else { 'FAILED' }
+            @{ Status = $status; RecordCount = $ok; Reason = ($errors -join '; '); OutputFile = $(if ($ok -gt 0) { $userRel } else { '' }) }
+        }
+    }
+}
+
+#endregion
+
 <#
 .SYNOPSIS
     20번 모듈 진입 함수. FR-04 이벤트 및 자동 실행 항목을 순서대로 수집한다.
@@ -1092,4 +1152,7 @@ function Invoke-IRModule {
     Invoke-EADefenderExclusionCollection
     Invoke-EAProxyCollection -UserInfo $userInfo
     Invoke-EAHostsCollection
+
+    # 4. 사용자별 PowerShell 기록
+    Invoke-EAPowerShellHistoryCollection -Context $Context -UserInfo $userInfo
 }

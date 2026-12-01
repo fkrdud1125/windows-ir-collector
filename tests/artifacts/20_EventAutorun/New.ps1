@@ -206,3 +206,14 @@ if (-not (Select-String -LiteralPath $hostsPath -Pattern '# IR-TEST' -SimpleMatc
     Add-Content -LiteralPath $hostsPath -Value '203.0.113.10 irtest.example # IR-TEST' -Encoding ASCII
 }
 #endregion
+
+#region powershell_history
+# 현재 사용자 PSReadLine 폴더: ConsoleHost_history.txt에 표시 줄 추가 + 다른 호스트 기록 파일 1개 생성
+# 확인: <결과루트>\20_event_autorun\users\<사용자명>_<RID>\ 에
+#       ConsoleHost_history.txt(마지막 부분에 "Write-Output IR-TEST-HISTORY")와 IRTest Host_history.txt가 원래 이름 그대로 있어야 함.
+#       collection_log powershell_history_<사용자명>_<RID> 행 SUCCESS, RecordCount=2(원래 다른 기록 파일이 있으면 그만큼 더)
+$psrl = Join-Path $env:APPDATA 'Microsoft\Windows\PowerShell\PSReadLine'
+New-Item -ItemType Directory -Path $psrl -Force | Out-Null
+Add-Content -LiteralPath (Join-Path $psrl 'ConsoleHost_history.txt') -Value 'Write-Output IR-TEST-HISTORY' -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $psrl 'IRTest Host_history.txt') -Value 'Get-Process # IR-TEST-OTHER-HOST' -Encoding UTF8
+#endregion

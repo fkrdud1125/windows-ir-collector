@@ -109,3 +109,12 @@ if ($lines -match '# IR-TEST') {
     Set-Content -LiteralPath $hostsPath -Value ($lines | Where-Object { $_ -notmatch '# IR-TEST' }) -Encoding ASCII
 }
 #endregion
+
+#region powershell_history
+$psrl = Join-Path $env:APPDATA 'Microsoft\Windows\PowerShell\PSReadLine'
+Remove-Item -LiteralPath (Join-Path $psrl 'IRTest Host_history.txt') -ErrorAction SilentlyContinue
+$hist = Join-Path $psrl 'ConsoleHost_history.txt'
+if ((Test-Path -LiteralPath $hist) -and (Select-String -LiteralPath $hist -Pattern 'IR-TEST-HISTORY' -SimpleMatch -Quiet)) {
+    Set-Content -LiteralPath $hist -Value (Get-Content -LiteralPath $hist -Encoding UTF8 | Where-Object { $_ -notmatch 'IR-TEST-HISTORY' }) -Encoding UTF8
+}
+#endregion
