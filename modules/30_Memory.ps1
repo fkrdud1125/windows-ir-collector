@@ -152,6 +152,7 @@ function Invoke-IRMemory {
         $imageFormat = 'raw'
         $imageRelPath = '30_memory\memory.raw'
         $metaRelPath = '30_memory\memory_meta.json'
+        $toolOutputRelPath = '30_memory\winpmem_output.json'
         $minImageRatio = 0.9
         $spaceMarginBytes = [long]2GB   # raw 이미지 = RAM + 장치 예약 구간(시험: RAM 4.0GB → 5GiB)
         $startTime = Get-IRUtcNow
@@ -254,7 +255,21 @@ function Invoke-IRMemory {
         $toolEnd = if (-not [string]::IsNullOrEmpty([string]$toolResult.EndTime_UTC)) { [string]$toolResult.EndTime_UTC } else { Get-IRUtcNow }
         $fileSize = Get-IRMemoryFileSize -Path $imageFullPath
 
-        # 7) 수집 결과 판정
+        # 7) 도구 출력 전체 저장(판정 근거 보존). collection_log Reason에는 한 줄 요약만 남긴다.
+        if ($toolResult.Executed) {
+            $toolOutput = [pscustomobject][ordered]@{
+                Tool          = $toolName
+                ExitCode      = $toolResult.ExitCode
+                TimedOut      = [bool]$toolResult.TimedOut
+                StartTime_UTC = $toolStart
+                EndTime_UTC   = $toolEnd
+                StdOut        = [string]$toolResult.StdOut
+                StdErr        = [string]$toolResult.StdErr
+            }
+            [void](Export-IRJson -RelativePath $toolOutputRelPath -InputObject $toolOutput)
+        }
+
+        # 8) 수집 결과 판정
         $status = 'FAILED'
         $completed = $false
         $recordCount = 0
@@ -282,11 +297,11 @@ function Invoke-IRMemory {
                 $status = 'PARTIAL'
                 $recordCount = 1
                 $outputFile = $imageRelPath
-                $reason = ('{0} (중단본 {1:N0} bytes)' -f $toolResult.Message, $fileSize)
+                $reason = ('{0} exit={1} (중단본 {2:N0} bytes, 출력: {3})' -f $toolName, $toolResult.ExitCode, $fileSize, $toolOutputRelPath)
             }
             else {
                 $status = 'FAILED'
-                $reason = if (-not [string]::IsNullOrEmpty([string]$toolResult.Message)) { [string]$toolResult.Message } else { '도구 비정상 종료 (이미지 파일 미생성)' }
+                $reason = ('{0} exit={1} (이미지 파일 미생성, 출력: {2})' -f $toolName, $toolResult.ExitCode, $toolOutputRelPath)
             }
         }
         elseif ($fileSize -le 0) {
@@ -308,7 +323,7 @@ function Invoke-IRMemory {
             $reason = ''
         }
 
-        # 8) 최종 memory_meta.json 저장
+        # 9) 최종 memory_meta.json 저장
         $finalMeta = ConvertTo-IRMemoryMeta -Tool $toolName -ToolVersion $toolVersion -ImageFormat $imageFormat `
             -StartTime_UTC $toolStart -EndTime_UTC $toolEnd -Completed $completed `
             -OutputFile $imageFileName -FileSizeBytes $fileSize -PhysicalMemoryBytes $ramBytes
@@ -322,7 +337,7 @@ function Invoke-IRMemory {
             }
         }
 
-        # 9) 실제 이미지 파일이 생성된 경우에만 acquisition.csv 기록
+        # 10) 실제 이미지 파일이 생성된 경우에만 acquisition.csv 기록
         if ($fileSize -gt 0) {
             $acqStatus = if ($completed) { 'SUCCESS' } else { 'PARTIAL' }
             if (-not [string]::IsNullOrWhiteSpace([string]$tool.Method)) {
