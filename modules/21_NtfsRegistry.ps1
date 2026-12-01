@@ -5,9 +5,10 @@
     진입 함수: Invoke-IRModule -Context. 내부 함수 접두사: NR.
     lib(Log → Tools → Common → Precheck)는 메인이 불러온 상태를 전제로 한다.
     잠긴 파일은 Copy-IRFile -Mode RawCopyFirst(RawCopy → 일반 복사)로 확보한다.
+    RawCopy가 실패했을 때의 reg save 대체 방식은 lib에 함수가 없어 아직 쓰지 않는다(하이브는 FAILED 또는 PARTIAL).
 #>
 
-#region 볼륨
+#region 볼륨: $LogFile, $UsnJrnl:$J, $MFT
 
 <#
 .SYNOPSIS
@@ -99,12 +100,206 @@ function Copy-NRVolumeFile {
         Reason = ('{0}: {1}' -f $r.ErrorCode, $r.Message) }
 }
 
+<#
+.SYNOPSIS
+    볼륨의 USN 저널이 켜져 있는지 확인한다(fsutil usn queryjournal, 읽기 전용).
+.PARAMETER Volume
+    Get-NRTargetVolume 항목.
+.OUTPUTS
+    {Active, ExitCode, Output}. Active는 fsutil이 정상 종료했는지만 본다(출력 문구는 언어마다 달라 쓰지 않음). 예외 없음.
+#>
+function Test-NRUsnJournal {
+    param([pscustomobject]$Volume)
+    $exe = Join-Path $env:SystemRoot 'System32\fsutil.exe'
+    try {
+        $lines = & $exe usn queryjournal ($Volume.Letter + ':') 2>&1 | ForEach-Object { [string]$_ }
+        $code = $LASTEXITCODE
+        return [pscustomobject]@{ Active = ($code -eq 0); ExitCode = $code; Output = ((@($lines) -join ' ') -replace '\s+', ' ').Trim() }
+    }
+    catch {
+        return [pscustomobject]@{ Active = $false; ExitCode = -1; Output = $_.Exception.Message }
+    }
+}
+
 # 목적: 볼륨 하나의 $LogFile을 수집하고 collection_log에 한 행 남긴다.
 # 입력: Get-NRTargetVolume 항목. 출력: 없음.
 function Invoke-NRLogFileCollection {
     param([pscustomobject]$Volume)
     Invoke-IRCollectionItem -ItemId 'FR-05' -ItemName ('$LogFile ({0}:)' -f $Volume.Letter) -Source ($Volume.Root + '$LogFile') -ScriptBlock {
         Copy-NRVolumeFile -Volume $Volume -MetaPath '$LogFile' -OutputName 'LogFile.bin'
+    }
+}
+
+# 목적: 볼륨 하나의 $UsnJrnl:$J를 수집하고 collection_log에 한 행 남긴다.
+#       복사에 실패했고 fsutil로도 저널이 꺼져 있으면 ABSENT(TargetAbsent)로 기록한다.
+# 입력: Get-NRTargetVolume 항목. 출력: 없음.
+function Invoke-NRUsnJournalCollection {
+    param([pscustomobject]$Volume)
+    Invoke-IRCollectionItem -ItemId 'FR-05' -ItemName ('$UsnJrnl:$J ({0}:)' -f $Volume.Letter) -Source ($Volume.Root + '$Extend\$UsnJrnl:$J') -ScriptBlock {
+        $r = Copy-NRVolumeFile -Volume $Volume -MetaPath '$Extend\$UsnJrnl:$J' -OutputName 'UsnJrnl_J.bin'
+        if ($r.Status -eq 'FAILED' -and $Volume.IsReady -and $Volume.Format -eq 'NTFS') {
+            $q = Test-NRUsnJournal -Volume $Volume
+            if (-not $q.Active) {
+                $r = @{ Status = 'ABSENT'; RecordCount = 0; OutputFile = ''
+                    Reason = ('TargetAbsent: USN journal not active on {0}: fsutil exit={1} {2} / {3}' -f $Volume.Root, $q.ExitCode, $q.Output, $r.Reason) }
+            }
+        }
+        $r
+    }
+}
+
+# 목적: 볼륨 하나의 $MFT를 수집하고 collection_log에 한 행 남긴다.
+# 입력: Get-NRTargetVolume 항목. 출력: 없음.
+function Invoke-NRMftCollection {
+    param([pscustomobject]$Volume)
+    Invoke-IRCollectionItem -ItemId 'FR-05' -ItemName ('$MFT ({0}:)' -f $Volume.Letter) -Source ($Volume.Root + '$MFT') -ScriptBlock {
+        Copy-NRVolumeFile -Volume $Volume -MetaPath '$MFT' -OutputName 'MFT.bin'
+    }
+}
+
+#endregion
+
+#region 레지스트리 하이브: SYSTEM, SOFTWARE, NTUSER.DAT, UsrClass.dat
+
+<#
+.SYNOPSIS
+    원본 폴더에서 하이브 본체와 트랜잭션 로그(.LOG1, .LOG2)의 실제 파일 경로를 찾는다.
+.DESCRIPTION
+    원래 이름(대소문자 포함)을 그대로 쓰기 위해 디스크의 실제 이름을 읽는다(예: ntuser.dat.LOG1).
+    원래 없는 LOG 파일은 목록에 넣지 않는다(acquisition에도 남기지 않는 보조 파일).
+.PARAMETER SourceDir
+    원본 폴더 전체 경로.
+.PARAMETER HiveName
+    본체 파일명(예: SYSTEM, NTUSER.DAT, UsrClass.dat).
+.OUTPUTS
+    {MainPath, LogPaths, ErrorCode, Message}. 본체가 없으면 MainPath는 빈 값. 예외 없음.
+#>
+function Get-NRHiveFile {
+    param([string]$SourceDir, [string]$HiveName)
+    $result = [pscustomobject]@{ MainPath = ''; LogPaths = @(); ErrorCode = ''; Message = '' }
+    try {
+        $mainPath = Join-Path $SourceDir $HiveName
+        if (-not [IO.File]::Exists($mainPath)) { return $result }
+
+        $all = @([IO.Directory]::GetFiles($SourceDir, $HiveName + '*'))
+        $main = $all | Where-Object { [IO.Path]::GetFileName($_) -ieq $HiveName } | Select-Object -First 1
+        $result.MainPath = if ($main) { [string]$main } else { $mainPath }
+        $pattern = '^' + [regex]::Escape($HiveName) + '\.LOG[12]$'
+        $result.LogPaths = @($all | Where-Object { [IO.Path]::GetFileName($_) -match $pattern } | Sort-Object)
+    }
+    catch {
+        $result.ErrorCode = Get-IRErrorCode -ErrorRecord $_
+        $result.Message = $_.Exception.Message
+    }
+    return $result
+}
+
+<#
+.SYNOPSIS
+    하이브 하나(본체 + .LOG1/.LOG2)를 결과 폴더로 복사한다. collection_log 한 행 단위.
+.PARAMETER SourceDir
+    원본 폴더 전체 경로.
+.PARAMETER HiveName
+    본체 파일명.
+.PARAMETER RelativeDir
+    결과 폴더(결과 루트 기준). 파일은 원래 이름 그대로 저장한다.
+.OUTPUTS
+    Invoke-IRCollectionItem 결과 형식 @{Status; RecordCount; Reason; OutputFile}.
+      본체 없음                     ABSENT   TargetAbsent
+      폴더를 읽지 못함              FAILED   AccessDenied·QueryFailed
+      대상 파일 모두 확보           SUCCESS
+      일부만 확보                   PARTIAL  (예: 본체는 확보, LOG1 실패)
+      하나도 확보하지 못함          FAILED   본체 복사의 ErrorCode
+    RecordCount: 복사한 파일 수. OutputFile: 본체 결과 경로(본체를 못 받았으면 결과 폴더).
+#>
+function Copy-NRHive {
+    param([string]$SourceDir, [string]$HiveName, [string]$RelativeDir)
+    $files = Get-NRHiveFile -SourceDir $SourceDir -HiveName $HiveName
+    if ($files.ErrorCode) {
+        return @{ Status = 'FAILED'; RecordCount = 0; OutputFile = ''
+            Reason = ('{0}: {1}' -f $files.ErrorCode, $files.Message) }
+    }
+    if (-not $files.MainPath) {
+        return @{ Status = 'ABSENT'; RecordCount = 0; OutputFile = ''
+            Reason = ('TargetAbsent: {0} not found' -f (Join-Path $SourceDir $HiveName)) }
+    }
+
+    $targets = @($files.MainPath) + @($files.LogPaths)
+    $copied = 0
+    $mainRel = ''
+    $mainCode = ''
+    $notes = New-Object System.Collections.Generic.List[string]
+    foreach ($src in $targets) {
+        $leaf = [IO.Path]::GetFileName($src)
+        $rel = '{0}\{1}' -f $RelativeDir, $leaf
+        $r = Copy-IRFile -SourcePath $src -RelativeDestination $rel -ItemId 'FR-05' -Mode RawCopyFirst
+        if ($r.Success) {
+            $copied++
+            if ($src -eq $files.MainPath) { $mainRel = $rel }
+            if ($r.Message) { $notes.Add(('{0}: {1}' -f $leaf, $r.Message)) }
+        }
+        else {
+            if ($src -eq $files.MainPath) { $mainCode = [string]$r.ErrorCode }
+            $notes.Add(('{0}: {1}: {2}' -f $leaf, $r.ErrorCode, $r.Message))
+        }
+    }
+
+    $reason = $notes -join ' / '
+    if ($copied -eq $targets.Count) {
+        return @{ Status = 'SUCCESS'; RecordCount = $copied; OutputFile = $mainRel; Reason = $reason }
+    }
+    if ($copied -gt 0) {
+        $out = if ($mainRel) { $mainRel } else { $RelativeDir }
+        return @{ Status = 'PARTIAL'; RecordCount = $copied; OutputFile = $out; Reason = $reason }
+    }
+    $code = if ($mainCode) { $mainCode } else { 'QueryFailed' }
+    return @{ Status = 'FAILED'; RecordCount = 0; OutputFile = ''; Reason = ('{0}: {1}' -f $code, $reason) }
+}
+
+# 목적: 시스템 하이브(SYSTEM, SOFTWARE)를 하이브마다 한 행으로 수집한다.
+# 입력: 없음. 출력: 없음.
+function Invoke-NRSystemHiveCollection {
+    $configDir = Join-Path $env:SystemRoot 'System32\config'
+    foreach ($hive in 'SYSTEM', 'SOFTWARE') {
+        Invoke-IRCollectionItem -ItemId 'FR-05' -ItemName $hive -Source (Join-Path $configDir $hive) -ScriptBlock {
+            Copy-NRHive -SourceDir $configDir -HiveName $hive -RelativeDir '21_ntfs_registry\hives'
+        }
+    }
+}
+
+<#
+.SYNOPSIS
+    사용자별 하이브(NTUSER.DAT, UsrClass.dat)를 사용자·하이브마다 한 행으로 수집한다.
+.DESCRIPTION
+    대상 사용자: Get-IRTargetUser(기본 계정 제외, 고아 프로필 포함). 로그인 중인 사용자의 하이브는 잠겨 있어 RawCopy로 받는다.
+    결과: 21_ntfs_registry\users\<사용자명>_<RID>\ (고아 프로필은 <폴더 이름>_orphan).
+    사용자 목록을 하나도 얻지 못하고 오류가 났으면 'user hives' 한 행을 FAILED로 남긴다.
+.OUTPUTS
+    없음.
+#>
+function Invoke-NRUserHiveCollection {
+    $userErrors = $null
+    $users = @(Get-IRTargetUser -ErrorAction SilentlyContinue -ErrorVariable userErrors)
+    if ($users.Count -eq 0 -and $userErrors) {
+        $message = ($userErrors | ForEach-Object { $_.Exception.Message }) -join ' / '
+        Invoke-IRCollectionItem -ItemId 'FR-05' -ItemName 'user hives' -Source 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' -ScriptBlock {
+            @{ Status = 'FAILED'; RecordCount = 0; OutputFile = ''; Reason = ('QueryFailed: ' + $message) }
+        }
+        return
+    }
+    if ($userErrors) { Write-Verbose ('사용자 목록 일부 오류: ' + (($userErrors | ForEach-Object { $_.Exception.Message }) -join ' / ')) }
+
+    foreach ($u in $users) {
+        $relDir = '21_ntfs_registry\users\' + $u.FolderName
+        $hives = @(
+            @{ Name = 'NTUSER.DAT'; Dir = $u.ProfilePath },
+            @{ Name = 'UsrClass.dat'; Dir = (Join-Path $u.ProfilePath 'AppData\Local\Microsoft\Windows') }
+        )
+        foreach ($h in $hives) {
+            Invoke-IRCollectionItem -ItemId 'FR-05' -ItemName ('{0} ({1})' -f $h.Name, $u.FolderName) -Source (Join-Path $h.Dir $h.Name) -ScriptBlock {
+                Copy-NRHive -SourceDir $h.Dir -HiveName $h.Name -RelativeDir $relDir
+            }
+        }
     }
 }
 
@@ -127,5 +322,13 @@ function Invoke-IRModule {
     $volumes = @(Get-NRTargetVolume -Context $Context)
     foreach ($v in $volumes) {
         Invoke-NRLogFileCollection -Volume $v
+        Invoke-NRUsnJournalCollection -Volume $v
+        Invoke-NRMftCollection -Volume $v
     }
+
+    # 2. 시스템 하이브
+    Invoke-NRSystemHiveCollection
+
+    # 3. 사용자 하이브
+    Invoke-NRUserHiveCollection
 }
