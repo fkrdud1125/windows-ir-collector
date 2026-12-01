@@ -7,7 +7,8 @@
 │
 ├─ 00_case\                                          FR-01
 │   └─ system.json                                   사건 번호, 실행 ID, 호스트명, 에디션·버전·빌드,
-│                                                    부팅 시각, 수집 시작·종료 시각(UTC+현지), 시간대
+│                                                    부팅 시각, 수집 시작·종료 시각(UTC+현지), 시간대,
+│                                                    사용한 외부 도구(Tools)
 │
 ├─ 10_volatile\                                      FR-02
 │   ├─ processes.csv
@@ -45,7 +46,8 @@
 │   │   ├─ proxy.csv
 │   │   └─ hosts
 │   └─ users\<사용자명>_<SID끝자리>\
-│       └─ ConsoleHost_history.txt
+│       └─ *_history.txt                             PSReadLine 폴더의 기록 파일 전체, 원래 이름 그대로
+│                                                    (예: ConsoleHost_history.txt)
 │
 ├─ 21_ntfs_registry\                                 FR-05
 │   ├─ volumes\<드라이브>\                            예: C\, D\
@@ -83,14 +85,16 @@
 │       └─ zone_identifier.csv                       탐색 범위: collect.json 지정 폴더
 │                                                    (기본: Downloads, Desktop, Documents)
 │
-├─ 30_memory\                                        FR-03
-│   ├─ memory.raw
+├─ 30_memory\                                        FR-03 (메모리 수집 도구 미정)
+│   ├─ <이미지 파일>                                  파일 이름·형식은 도구 확정 후 정함
 │   └─ memory_meta.json                              도구·버전·형식·시작/종료 시각·완료 여부
 │
 └─ 80_report\
     ├─ collection_log.csv                            항목·출처·시작/종료 시각·상태·사유·결과 파일
-    ├─ acquisition.csv                               원본 위치·원래 이름·취득 방식(Method: RawCopy, RegSave, FileCopy, WevtutilExport, WinPmem, Query)
-    └─ summary.txt                                   상태별 건수, 실패·부분 수집 항목 요약
+    ├─ acquisition.csv                               원본 위치·원래 이름·취득 방식(Method: RawCopy, RegSave, FileCopy, WevtutilExport, Query)
+    │                                                메모리 도구용 Method 값은 도구 확정 후 추가
+    └─ summary.txt                                   맨 위: 개발용 설정으로 꺼진 모듈, 사전 점검 경고
+                                                     이어서: 상태별 건수, 실패·부분 수집 항목 요약
 ```
 
 ---
@@ -133,6 +137,15 @@
 | 원격 접속자 | `ClientUserName` | SMB 세션·열린 파일의 원격 접속 사용자. 상대 PC 기준 이름 그대로 기록 |
 
 SID를 조회할 수 없으면 `UserSid`는 비우고 ErrorReason에 `SidNotResolved: UserSid`를 기록한다.
+SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우고 ErrorReason에 `SidNotResolved: UserName`을 기록한다.
+
+**사용자 폴더명 `<사용자명>_<SID끝자리>`**
+
+- `<SID끝자리>`: RID(SID의 마지막 `-` 뒤 숫자, 예: `1001`)
+- `<사용자명>`: 계정 이름(`PC01\kim` → `kim`). 계정 이름으로 바꿀 수 없으면 프로필 폴더 이름
+- 고아 프로필(`C:\Users\` 아래 있으나 ProfileList에 없고, 폴더 안에 `NTUSER.DAT`가 있는 폴더): `<프로필 폴더 이름>_orphan`.
+  `NTUSER.DAT`가 없는 일반 폴더는 대상에서 제외하고, 폴더 이름은 collection_log(`TR-03`, `target_users`)에만 남긴다. UserSid는 비우고 ErrorReason에 `SidNotResolved: UserSid`. 하이브가 로드되어 있지 않으므로 레지스트리 항목은 하이브 미로드 사용자로 처리한다.
+- 파일명에 쓸 수 없는 문자는 `_`로 바꾼다.
 
 ### 1.5 값 표기
 
@@ -141,7 +154,14 @@ SID를 조회할 수 없으면 `UserSid`는 비우고 ErrorReason에 `SidNotReso
   - 시각 열 이름은 `_UTC`로 끝낸다.
   - 현지 시각은 CSV에 넣지 않고 `system.json`에만 기록한다.
 - 값 없음: 빈 칸
-- 한 칸에 값이 여러 개: JSON 배열 문자열(예: `["a","b"]`). Triggers, Actions처럼 문서에 명시한 열에만 쓴다.
+- 한 칸에 값이 여러 개: JSON 배열 문자열(예: `["a","b"]`). 아래 열에만 쓴다.
+  - `Triggers`, `Actions` (scheduled_tasks.csv)
+  - `ValueData` (레지스트리 값 형식이 REG_MULTI_SZ인 경우)
+- 레지스트리 값(`ValueData` 등):
+  - REG_SZ, REG_EXPAND_SZ: 원문 그대로(`%windir%` 같은 환경 변수를 펼치지 않음)
+  - REG_MULTI_SZ: JSON 배열 문자열
+  - REG_BINARY 등 바이너리 값: 구분자 없는 대문자 16진수 문자열(예: `01A0FF`)
+  - REG_DWORD, REG_QWORD: 부호 없는 10진수
 - 원본 값 보존: 수집한 값은 바꾸지 않는다. `=`, `+`, `-`, `@`로 시작하는 값도 그대로 둔다.
 
 ### 1.6 ErrorReason 사유 코드
@@ -175,11 +195,15 @@ SID를 조회할 수 없으면 `UserSid`는 비우고 ErrorReason에 `SidNotReso
 | PARTIAL | 아래 중 하나에 해당하는 경우 | |
 | | 예상하지 못한 오류로 필수 열이 빈 행이 있음 | 일반 프로세스의 Name을 QueryFailed로 못 읽음 |
 | | 항목 단위로 일부만 확보함 | 대상 파일 10개 중 7개만 복사 |
-| | 대체 방식으로 확보함 | RawCopy 실패로 reg save 사용 |
+| | 원본이 아닌 사본(RegSave 등)으로 확보함 | RawCopy 실패로 reg save 사용 |
 | FAILED | 시도했으나 오류로 확보하지 못함 | 파일 잠금, 명령 실행 오류 |
 
 필수 열은 4장의 파일별 정의에 `필수:`로 표시한다.
 
+- 파일 확보 판정 기준은 "원본 바이트를 그대로 확보했는가"다.
+  - FileCopy 또는 RawCopy로 확보: SUCCESS. 일반 복사가 실패한 뒤 RawCopy로 확보한 경우도 SUCCESS다.
+  - RegSave로 확보(원본이 아닌 사본) 또는 일부만 확보: PARTIAL
+- 필수 열 규칙은 **조회에 실패해서** 칸이 빈 경우에만 적용한다. 원본에 값이 없으면 빈 칸으로 두고 ErrorReason도 비우며, 상태에 영향을 주지 않는다.
 - 필수 열이 아닌 칸을 못 읽은 경우는 사유와 상관없이 SUCCESS다.
 - 필수 열이 비었더라도 사유가 `Restricted`이면 SUCCESS다.
 - `Restricted` 대상은 아래 목록으로 관리한다. 이 목록 밖의 경우는 Restricted로 처리하지 않는다.
@@ -395,7 +419,8 @@ SID를 조회할 수 없으면 `UserSid`는 비우고 ErrorReason에 `SidNotReso
 "User","PC01\kim","S-1-5-21-111-222-333-1001","True","127.0.0.1:8080","<local>","","2026-12-01T02:40:11.000Z",""
 ```
 
-- `Scope`: `WinHTTP` 또는 `User`
+- `Scope`: `WinHTTP`, `Machine`(HKLM 정책 프록시, `ProxySettingsPerUser=0`), `User`
+- 레지스트리에 값 자체가 없으면 빈 칸(False로 추정하지 않음)
 
 ### 22_activity (FR-06)
 
@@ -422,7 +447,17 @@ SID를 조회할 수 없으면 `UserSid`는 비우고 ErrorReason에 `SidNotReso
 - `ItemId`: 명세서 항목 번호(예: `FR-04`)
 - `ItemName`: 세부 항목(예: `services`, `Security.evtx`)
 - `RecordCount`: 실제 수집한 데이터 행 수, 파일 복사 항목은 복사한 파일 수. 상태 표시 행은 포함하지 않는다.
-- `Reason`: 상세 오류 메시지
+  - 예외: EVTX 항목은 이벤트 건수(`wevtutil gli`의 `numberOfLogRecords`)
+- `Reason`: 상세 오류 메시지. 외부 도구 실행이 실패한 경우에만 종료 코드와 오류 메시지를 함께 적는다(성공한 도구 정보는 system.json의 `Tools`).
+- 개발용 설정(`collect.json`의 `Modules`)으로 꺼진 모듈: 모듈당 한 행, Status `UNSUPPORTED`, Reason `module disabled by config (development only)`
+- 사전 점검 결과(경고 포함): ItemId `TR-02`로 점검 항목당 한 행
+
+**summary.txt**
+
+- 맨 위에 아래 내용을 눈에 띄게 표시한다(해당하는 경우).
+  - `개발용 설정으로 꺼진 모듈이 있음: <모듈 목록>`
+  - 사전 점검 경고(OS 빌드 미지원, 저장 경로가 시스템 드라이브, 공간 부족으로 메모리 수집 생략 등)
+- 이어서 상태별 건수, 실패·부분 수집 항목 요약
 
 **acquisition.csv**
 
@@ -431,10 +466,10 @@ SID를 조회할 수 없으면 `UserSid`는 비우고 ErrorReason에 `SidNotReso
 "FR-05","C:\Windows\System32\config\SYSTEM","SYSTEM","21_ntfs_registry\hives\SYSTEM","RawCopy","SUCCESS","2026-12-01T02:45:10.000Z"
 "FR-05","C:\$Extend\$UsnJrnl:$J","$Extend\$UsnJrnl:$J","21_ntfs_registry\volumes\C\UsnJrnl_J.bin","RawCopy","SUCCESS","2026-12-01T02:45:40.000Z"
 "FR-04","Microsoft-Windows-WMI-Activity/Operational","Microsoft-Windows-WMI-Activity%4Operational.evtx","20_event_autorun\evtx\Microsoft-Windows-WMI-Activity%4Operational.evtx","WevtutilExport","SUCCESS","2026-12-01T02:38:02.000Z"
-"FR-03","PhysicalMemory","","30_memory\memory.raw","WinPmem","SUCCESS","2026-12-01T02:28:30.000Z"
 ```
 
-- `Method`: `RawCopy`, `RegSave`, `FileCopy`, `WevtutilExport`, `WinPmem`, `Query` 중 하나
+- `Method`: `RawCopy`, `RegSave`, `FileCopy`, `WevtutilExport`, `Query` 중 하나. 메모리 수집 도구용 값은 도구가 정해지면 추가한다.
+- 실제로 복사·내보낸 파일만 기록한다. 원래 없을 수 있는 보조 파일(-wal, -journal, .LOG1, .LOG2)이 없으면 기록하지 않는다.
 
 ## 6. JSON
 
@@ -451,10 +486,11 @@ SID를 조회할 수 없으면 `UserSid`는 비우고 ErrorReason에 `SidNotReso
 | `BootTime_UTC`, `BootTime_Local` | 부팅 시각 |
 | `CollectStart_UTC`, `CollectStart_Local` | 수집 시작 시각 |
 | `CollectEnd_UTC`, `CollectEnd_Local` | 수집 종료 시각 |
+| `Tools` | 이번 실행에서 해시를 확인하고 사용한 외부 도구 목록. `[{ "Name", "Version", "Sha256", "Verified": true/false }]`. 사용한 도구가 없으면 `[]` |
 
 `_Local` 값은 오프셋을 포함한다(예: `2026-12-01T11:30:00.000+09:00`).
 
-**30_memory\\memory_meta.json**
+**30_memory\\memory_meta.json** (메모리 수집 도구 미정. 키 구성은 도구와 무관하게 유지)
 
 | 키 | 내용 |
 |---|---|
