@@ -8,7 +8,7 @@
     RawCopy가 실패했을 때의 reg save 대체 방식은 lib에 함수가 없어 아직 쓰지 않는다(하이브는 FAILED 또는 PARTIAL).
 #>
 
-#region 볼륨: $LogFile, $UsnJrnl:$J, $MFT
+#region 볼륨: $LogFile, $UsnJrnl:$J, $UsnJrnl:$Max, $MFT, $Secure:$SDS
 
 <#
 .SYNOPSIS
@@ -130,13 +130,15 @@ function Invoke-NRLogFileCollection {
     }
 }
 
-# 목적: 볼륨 하나의 $UsnJrnl:$J를 수집하고 collection_log에 한 행 남긴다.
+# 목적: 볼륨 하나의 $UsnJrnl 스트림($J 또는 $Max)을 수집하고 collection_log에 한 행 남긴다.
 #       복사에 실패했고 fsutil로도 저널이 꺼져 있으면 ABSENT(TargetAbsent)로 기록한다.
-# 입력: Get-NRTargetVolume 항목. 출력: 없음.
+# 입력: Get-NRTargetVolume 항목, 스트림 이름('J' 또는 'Max'). 출력: 없음.
 function Invoke-NRUsnJournalCollection {
-    param([pscustomobject]$Volume)
-    Invoke-IRCollectionItem -ItemId 'FR-05' -ItemName ('$UsnJrnl:$J ({0}:)' -f $Volume.Letter) -Source ($Volume.Root + '$Extend\$UsnJrnl:$J') -ScriptBlock {
-        $r = Copy-NRVolumeFile -Volume $Volume -MetaPath '$Extend\$UsnJrnl:$J' -OutputName 'UsnJrnl_J.bin'
+    param([pscustomobject]$Volume, [ValidateSet('J', 'Max')][string]$Stream = 'J')
+    $metaPath = '$Extend\$UsnJrnl:$' + $Stream
+    $outputName = 'UsnJrnl_{0}.bin' -f $Stream
+    Invoke-IRCollectionItem -ItemId 'FR-05' -ItemName ('$UsnJrnl:${0} ({1}:)' -f $Stream, $Volume.Letter) -Source ($Volume.Root + $metaPath) -ScriptBlock {
+        $r = Copy-NRVolumeFile -Volume $Volume -MetaPath $metaPath -OutputName $outputName
         if ($r.Status -eq 'FAILED' -and $Volume.IsReady -and $Volume.Format -eq 'NTFS') {
             $q = Test-NRUsnJournal -Volume $Volume
             if (-not $q.Active) {
@@ -157,9 +159,18 @@ function Invoke-NRMftCollection {
     }
 }
 
+# 목적: 볼륨 하나의 $Secure:$SDS(보안 설명자, 파일 권한 정보)를 수집하고 collection_log에 한 행 남긴다.
+# 입력: Get-NRTargetVolume 항목. 출력: 없음.
+function Invoke-NRSecureSdsCollection {
+    param([pscustomobject]$Volume)
+    Invoke-IRCollectionItem -ItemId 'FR-05' -ItemName ('$Secure:$SDS ({0}:)' -f $Volume.Letter) -Source ($Volume.Root + '$Secure:$SDS') -ScriptBlock {
+        Copy-NRVolumeFile -Volume $Volume -MetaPath '$Secure:$SDS' -OutputName 'Secure_SDS.bin'
+    }
+}
+
 #endregion
 
-#region 레지스트리 하이브: SYSTEM, SOFTWARE, NTUSER.DAT, UsrClass.dat
+#region 레지스트리 하이브: SYSTEM, SOFTWARE, SAM, SECURITY, DEFAULT, NTUSER.DAT, UsrClass.dat
 
 <#
 .SYNOPSIS
@@ -256,11 +267,12 @@ function Copy-NRHive {
     return @{ Status = 'FAILED'; RecordCount = 0; OutputFile = ''; Reason = ('{0}: {1}' -f $code, $reason) }
 }
 
-# 목적: 시스템 하이브(SYSTEM, SOFTWARE)를 하이브마다 한 행으로 수집한다.
+# 목적: 시스템 하이브(SYSTEM, SOFTWARE, SAM, SECURITY, DEFAULT)를 하이브마다 한 행으로 수집한다.
+#       SAM·SECURITY에는 계정 비밀번호 해시·저장된 자격 증명이 들어 있다(SYSTEM과 함께 있으면 해시 추출 가능).
 # 입력: 없음. 출력: 없음.
 function Invoke-NRSystemHiveCollection {
     $configDir = Join-Path $env:SystemRoot 'System32\config'
-    foreach ($hive in 'SYSTEM', 'SOFTWARE') {
+    foreach ($hive in 'SYSTEM', 'SOFTWARE', 'SAM', 'SECURITY', 'DEFAULT') {
         Invoke-IRCollectionItem -ItemId 'FR-05' -ItemName $hive -Source (Join-Path $configDir $hive) -ScriptBlock {
             Copy-NRHive -SourceDir $configDir -HiveName $hive -RelativeDir '21_ntfs_registry\hives'
         }
@@ -318,12 +330,14 @@ function Invoke-IRModule {
     param([Parameter(Mandatory = $true)][pscustomobject]$Context)
     Set-StrictMode -Version 2.0
 
-    # 1. 볼륨별 NTFS 메타파일: 빨리 덮어써지는 것부터($LogFile → $UsnJrnl:$J → $MFT).
+    # 1. 볼륨별 NTFS 메타파일: 빨리 덮어써지는 것부터($LogFile → $UsnJrnl:$J → $UsnJrnl:$Max → $MFT → $Secure:$SDS).
     $volumes = @(Get-NRTargetVolume -Context $Context)
     foreach ($v in $volumes) {
         Invoke-NRLogFileCollection -Volume $v
-        Invoke-NRUsnJournalCollection -Volume $v
+        Invoke-NRUsnJournalCollection -Volume $v -Stream 'J'
+        Invoke-NRUsnJournalCollection -Volume $v -Stream 'Max'
         Invoke-NRMftCollection -Volume $v
+        Invoke-NRSecureSdsCollection -Volume $v
     }
 
     # 2. 시스템 하이브

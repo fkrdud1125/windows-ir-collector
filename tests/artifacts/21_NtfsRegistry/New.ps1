@@ -7,14 +7,17 @@
       예: [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes('<파일>')).Contains('ir21_marker_renamed.txt')
 #>
 
-#region volumes - $LogFile, $UsnJrnl:$J, $MFT
+#region volumes - $LogFile, $UsnJrnl:$J, $UsnJrnl:$Max, $MFT, $Secure:$SDS
 # C:\IRTest21 폴더에 파일을 만들고 이름을 바꾼다. NTFS가 이 변경을 $LogFile·$UsnJrnl:$J·$MFT에 남긴다.
 # 확인(결과 루트 기준):
-#   1) volumes\C\LogFile.bin  앞 4바이트 'RSTR'
-#   2) volumes\C\UsnJrnl_J.bin 안에 'ir21_marker.txt'와 'ir21_marker_renamed.txt'(이름 변경 전후 기록)
-#   3) volumes\C\MFT.bin      앞 4바이트 'FILE', 안에 'ir21_marker_renamed.txt'
-#   4) collection_log: '$LogFile (C:)', '$UsnJrnl:$J (C:)', '$MFT (C:)' 모두 SUCCESS, RecordCount 1
-#   5) acquisition: OriginalName '$LogFile', '$Extend\$UsnJrnl:$J', '$MFT', Method RawCopy
+#   1) volumes\C\LogFile.bin     앞 4바이트 'RSTR'
+#   2) volumes\C\UsnJrnl_J.bin   안에 'ir21_marker.txt'와 'ir21_marker_renamed.txt'(이름 변경 전후 기록)
+#   3) volumes\C\UsnJrnl_Max.bin 있음(저널 설정 정보, 수십 바이트 정도)
+#   4) volumes\C\MFT.bin         앞 4바이트 'FILE', 안에 'ir21_marker_renamed.txt'
+#   5) volumes\C\Secure_SDS.bin  있음(크기 0보다 큼)
+#   6) collection_log: '$LogFile (C:)', '$UsnJrnl:$J (C:)', '$UsnJrnl:$Max (C:)', '$MFT (C:)', '$Secure:$SDS (C:)'
+#      모두 SUCCESS, RecordCount 1
+#   7) acquisition: OriginalName '$LogFile', '$Extend\$UsnJrnl:$J', '$Extend\$UsnJrnl:$Max', '$MFT', '$Secure:$SDS', Method RawCopy
 $dir = 'C:\IRTest21'
 [void][IO.Directory]::CreateDirectory($dir)
 $marker = Join-Path $dir 'ir21_marker.txt'
@@ -24,10 +27,10 @@ if (Test-Path -LiteralPath $renamed) { Remove-Item -LiteralPath $renamed -Force 
 Rename-Item -LiteralPath $marker -NewName 'ir21_marker_renamed.txt'
 #endregion
 
-#region hives - SYSTEM, SOFTWARE
+#region hives - SYSTEM, SOFTWARE, SAM, SECURITY, DEFAULT
 # 별도 흔적 없음.
-# 확인: hives\SYSTEM, hives\SOFTWARE 앞 4바이트 'regf'. 원본에 있는 .LOG1/.LOG2도 같은 이름으로 있음.
-#       collection_log: 'SYSTEM', 'SOFTWARE' SUCCESS, RecordCount = 복사한 파일 수(보통 3)
+# 확인: hives\SYSTEM, SOFTWARE, SAM, SECURITY, DEFAULT 앞 4바이트 'regf'. 원본에 있는 .LOG1/.LOG2도 같은 이름으로 있음.
+#       collection_log: 'SYSTEM', 'SOFTWARE', 'SAM', 'SECURITY', 'DEFAULT' SUCCESS, RecordCount = 복사한 파일 수(보통 3)
 #endregion
 
 #region users - NTUSER.DAT, UsrClass.dat
