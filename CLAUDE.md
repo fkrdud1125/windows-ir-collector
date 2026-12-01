@@ -19,6 +19,7 @@
   - `Log.psm1`: collection_log, acquisition 기록, 상태 6종
   - `Precheck.psm1`: OS 빌드·관리자 권한·저장 경로·가용 공간 점검
   - `Tools.psm1`: 승인 도구 해시 확인 → 실행 → 로그
+  - lib는 `Log → Tools → Common → Precheck` 순서로 불러온다. lib 모듈은 서로를 자동으로 불러오지 않으며, 모듈 하나만 시험할 때도 네 개를 이 순서로 불러온다.
 - `modules/`: 수집 모듈. 파일 번호와 결과 폴더 번호가 1:1이다(`20_EventAutorun.ps1` → `20_event_autorun\`).
 - `config/collect.json`: 수집 범위 설정. `config/tools.json`: 승인 도구 대장.
 - 각 모듈은 담당자가 있다. **작업 요청을 받은 파일 외에는 수정하지 않는다.** 다른 파일 수정이 필요하면 무엇을 왜 바꿔야 하는지 먼저 설명하고 허락을 받는다.
