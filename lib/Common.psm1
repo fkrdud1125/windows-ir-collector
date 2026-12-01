@@ -566,7 +566,8 @@ function ConvertTo-IRCsvField {
 .PARAMETER Rows
     데이터 행(PSCustomObject 또는 해시테이블). ObservedTime_UTC가 없으면 저장 시각, ErrorReason이 없으면 빈 값.
 .PARAMETER Status
-    SUCCESS·PARTIAL: 데이터 행 1개 이상. EMPTY: 열 제목만. ABSENT·UNSUPPORTED·FAILED: 열 제목 + 상태 표시 행.
+    SUCCESS: 데이터 행 1개 이상. PARTIAL: 확보한 데이터 행(0행이면 열 제목만, 상태 표시 행 없음).
+    EMPTY: 열 제목만. ABSENT·UNSUPPORTED·FAILED: 열 제목 + 상태 표시 행.
 .PARAMETER ErrorReason
     ABSENT·UNSUPPORTED·FAILED일 때 필수. 항목 단위 코드(TargetAbsent, NotSupported, AccessDenied, QueryFailed)만.
 .OUTPUTS
@@ -589,9 +590,10 @@ function Export-IRCsv {
     $allColumns = @($Columns) + $script:CommonColumns
 
     switch ($Status) {
-        { $_ -in 'SUCCESS', 'PARTIAL' } {
-            if ($rowList.Count -eq 0) { throw "$Status 상태인데 데이터 행이 없습니다. 0건이면 EMPTY를 쓰세요." }
+        'SUCCESS' {
+            if ($rowList.Count -eq 0) { throw 'SUCCESS 상태인데 데이터 행이 없습니다. 0건이면 EMPTY(일부만 확보했으면 PARTIAL)를 쓰세요.' }
         }
+        'PARTIAL' { }
         'EMPTY' {
             if ($rowList.Count -gt 0) { throw 'EMPTY 상태인데 데이터 행이 있습니다.' }
         }

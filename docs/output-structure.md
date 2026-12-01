@@ -213,7 +213,8 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 
 | 상태 | CSV 내용 |
 |---|---|
-| SUCCESS, PARTIAL | 확보한 데이터 행 |
+| SUCCESS | 확보한 데이터 행 |
+| PARTIAL | 확보한 데이터 행(0행일 수 있음). 0행이면 열 제목만 쓰고 상태 표시 행은 넣지 않는다(예: HKLM 쪽 0건 + 하이브 미로드 사용자) |
 | EMPTY | 열 제목만 |
 | ABSENT, UNSUPPORTED, FAILED | 열 제목 + 상태 표시 행 한 줄. ObservedTime_UTC와 ErrorReason(코드만)을 채우고 나머지는 빈 칸 |
 
@@ -448,6 +449,7 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 - `ItemName`: 세부 항목(예: `services`, `Security.evtx`)
 - `RecordCount`: 실제 수집한 데이터 행 수, 파일 복사 항목은 복사한 파일 수. 상태 표시 행은 포함하지 않는다.
   - 예외: EVTX 항목은 이벤트 건수(`wevtutil gli`의 `numberOfLogRecords`)
+  - EVTX는 내보내기 직전의 `numberOfLogRecords` 기준이다. 내보내는 사이에 쌓인 이벤트 때문에 파일 속 건수가 조금 더 많을 수 있다.
 - `Reason`: 상세 오류 메시지. 외부 도구 실행이 실패한 경우에만 종료 코드와 오류 메시지를 함께 적는다(성공한 도구 정보는 system.json의 `Tools`).
 - 개발용 설정(`collect.json`의 `Modules`)으로 꺼진 모듈: 모듈당 한 행, Status `UNSUPPORTED`, Reason `module disabled by config (development only)`
 - 사전 점검 결과(경고 포함): ItemId `TR-02`, ItemName `precheck_<점검 이름>`으로 점검 항목당 한 행
