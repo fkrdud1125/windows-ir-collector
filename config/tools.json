@@ -15,9 +15,23 @@
         "정식 릴리스가 아닌 master 빌드 사용(1.0.0.19 릴리스는 Windows 2000 전용)",
         "Defender 탐지 가능성"
       ]
+    },
+    {
+      "Name": "WinPmem",
+      "Version": "winpmem_mini_x64_rc2 (v4.0.rc1, 2020-10-13)",
+      "FileName": "winpmem_mini_x64_rc2.exe",
+      "SourceUrl": "https://github.com/Velocidex/WinPmem/releases/download/v4.0.rc1/winpmem_mini_x64_rc2.exe",
+      "License": "TBD (Velocidex/WinPmem 배포처 LICENSE 원문 확인 후 tools/LICENSES/ 추가)",
+      "Sha256": "A4D516B6FCAF3B5B1D4EE709CE86F8EABF1D8028B3A83101479B7568B933D21B",
+      "UsedBy": ["FR-03"],
+      "Role": "MemoryAcquisition",
+      "Method": "WinPmem",
+      "Arguments": ["{Output}"],
+      "KnownIssues": [
+        "Defender·백신 탐지 또는 HVCI(메모리 무결성) 활성 환경에서 드라이버 로드 실패 가능",
+        "GitHub 릴리스에 공식 해시 미제공(배포처 다운로드 원본으로 직접 계산)"
+      ]
     }
   ],
-  "Pending": [
-    { "Role": "MemoryAcquisition", "Status": "미정" }
-  ]
+  "Pending": []
 }
