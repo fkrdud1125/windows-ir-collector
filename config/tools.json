@@ -1,3 +1,23 @@
 ﻿{
-  "Tools": []
+  "Tools": [
+    {
+      "Name": "RawCopy",
+      "Version": "1.0.0.22 (master 커밋 0d8d690, 정식 릴리스 아님)",
+      "FileName": "RawCopy64.exe",
+      "SourceUrl": "https://raw.githubusercontent.com/jschicht/RawCopy/0d8d690c0f0fe9d2c68c5fce02d26d0efa53459c/RawCopy64.exe",
+      "License": "CC BY 3.0 (원문에 이름·버전 표기 없음, 본문이 CC BY 3.0 Unported 법률 조항과 일치. tools/LICENSES/RawCopy_LICENSE.md)",
+      "Sha256": "619795AA357E1EB36FEBF45B398CCCCB289CB27B547814BFB422EFB3E8F98E3D",
+      "UsedBy": ["FR-05", "FR-06"],
+      "Role": "RawFileCopy",
+      "Method": "RawCopy",
+      "Arguments": ["/FileNamePath:{Source}", "/OutputPath:{OutputDir}", "/OutputName:{OutputName}"],
+      "KnownIssues": [
+        "정식 릴리스가 아닌 master 빌드 사용(1.0.0.19 릴리스는 Windows 2000 전용)",
+        "Defender 탐지 가능성"
+      ]
+    }
+  ],
+  "Pending": [
+    { "Role": "MemoryAcquisition", "Status": "미정" }
+  ]
 }
