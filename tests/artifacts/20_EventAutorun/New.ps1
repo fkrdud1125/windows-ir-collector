@@ -24,3 +24,28 @@ if (-not (Get-Service -Name 'IRTestSvc' -ErrorAction SilentlyContinue)) {
         -DisplayName 'IR Test Service' -Description 'IR-TEST-SVC' -StartupType Manual | Out-Null
 }
 #endregion
+
+#region scheduled_tasks
+# 숨김 작업 \IRTest\IRTestTask: 트리거 3개(Logon, Daily, Monthly), 동작 1개, SYSTEM 계정.
+# Monthly는 New-ScheduledTaskTrigger로 만들 수 없어 XML로 등록한다.
+# 확인: scheduled_tasks.csv에서 TaskPath=\IRTest\, TaskName=IRTestTask, Author=IR-TEST-TASK,
+#       Triggers=["Logon","Daily 2026-12-01T09:00:00","Monthly 2026-12-05T10:00:00"],
+#       Actions=["C:\\ProgramData\\IRTest\\run.exe -s"], LastRunTime_UTC 빈 칸(실행 이력 없음)
+$taskXml = @'
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Author>IR-TEST-TASK</Author></RegistrationInfo>
+  <Triggers>
+    <LogonTrigger><Enabled>true</Enabled></LogonTrigger>
+    <CalendarTrigger><StartBoundary>2026-12-01T09:00:00</StartBoundary><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger>
+    <CalendarTrigger><StartBoundary>2026-12-05T10:00:00</StartBoundary><ScheduleByMonth><DaysOfMonth><Day>5</Day></DaysOfMonth><Months><January/><February/><March/><April/><May/><June/><July/><August/><September/><October/><November/><December/></Months></ScheduleByMonth></CalendarTrigger>
+  </Triggers>
+  <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings><Hidden>true</Hidden><Enabled>true</Enabled></Settings>
+  <Actions Context="Author"><Exec><Command>C:\ProgramData\IRTest\run.exe</Command><Arguments>-s</Arguments></Exec></Actions>
+</Task>
+'@
+if (-not (Get-ScheduledTask -TaskPath '\IRTest\' -TaskName 'IRTestTask' -ErrorAction SilentlyContinue)) {
+    Register-ScheduledTask -TaskPath '\IRTest\' -TaskName 'IRTestTask' -Xml $taskXml | Out-Null
+}
+#endregion

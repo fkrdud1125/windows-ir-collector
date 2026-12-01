@@ -17,3 +17,13 @@ if (Get-Service -Name 'IRTestSvc' -ErrorAction SilentlyContinue) {
     & "$env:SystemRoot\System32\sc.exe" delete IRTestSvc | Out-Null
 }
 #endregion
+
+#region scheduled_tasks
+# 시험용 작업과 \IRTest 폴더 삭제
+if (Get-ScheduledTask -TaskPath '\IRTest\' -TaskName 'IRTestTask' -ErrorAction SilentlyContinue) {
+    Unregister-ScheduledTask -TaskPath '\IRTest\' -TaskName 'IRTestTask' -Confirm:$false
+}
+$scheduler = New-Object -ComObject 'Schedule.Service'
+$scheduler.Connect()
+try { $scheduler.GetFolder('\').DeleteFolder('IRTest', 0) } catch { Write-Verbose '\IRTest 폴더 없음 또는 비어 있지 않음' }
+#endregion

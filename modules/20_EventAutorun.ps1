@@ -172,6 +172,151 @@ function Invoke-EAServiceCollection {
 
 #endregion
 
+#region autorun - scheduled_tasks
+
+# 목적: 작업 스케줄러 COM 서비스에 연결한다(읽기 전용으로만 사용).
+# 입력: 없음. 출력: Schedule.Service COM 객체. 실패하면 예외.
+function Connect-EATaskService {
+    $service = New-Object -ComObject 'Schedule.Service'
+    $service.Connect()
+    return $service
+}
+
+# 목적: 트리거 하나를 문서 형식 문자열로 바꾼다.
+#       '<유형>' 또는 '<유형> <StartBoundary 원문>', Event는 'Event <Subscription 원문>'.
+# 입력: ITrigger COM 객체. 출력: 문자열.
+function ConvertTo-EATriggerText {
+    param($Trigger)
+    # TASK_TRIGGER_TYPE2 (10은 미사용 번호)
+    $types = @{
+        0 = 'Event'; 1 = 'Once'; 2 = 'Daily'; 3 = 'Weekly'; 4 = 'Monthly'; 5 = 'MonthlyDOW'
+        6 = 'Idle'; 7 = 'Registration'; 8 = 'Boot'; 9 = 'Logon'; 11 = 'SessionStateChange'; 12 = 'Custom'
+    }
+    $typeId = [int]$Trigger.Type
+    $type = if ($types.ContainsKey($typeId)) { $types[$typeId] } else { 'Custom' }
+    switch ($type) {
+        'Event' { return ('Event ' + [string]$Trigger.Subscription).TrimEnd() }
+        { $_ -in 'Once', 'Daily', 'Weekly', 'Monthly', 'MonthlyDOW' } { return ($type + ' ' + [string]$Trigger.StartBoundary).TrimEnd() }
+        default { return $type }
+    }
+}
+
+# 목적: 동작 하나를 문자열로 바꾼다. Exec: '실행 파일 인자', ComHandler: 'ComHandler <ClassId> <Data>'.
+# 입력: IAction COM 객체. 출력: 문자열.
+function ConvertTo-EAActionText {
+    param($Action)
+    switch ([int]$Action.Type) {
+        0 { return ([string]$Action.Path + ' ' + [string]$Action.Arguments).TrimEnd() }
+        5 { return ('ComHandler ' + [string]$Action.ClassId + ' ' + [string]$Action.Data).TrimEnd() }
+        6 { return 'SendEmail' }
+        7 { return 'ShowMessage' }
+        default { return ('ActionType' + [int]$Action.Type) }
+    }
+}
+
+# 목적: COM 날짜 값을 UTC 문자열로. 실행 이력 없음(1999-11-30 등 2000년 이전)·값 없음은 빈 칸.
+# 입력: DateTime(현지). 출력: 문자열.
+function ConvertTo-EATaskTime {
+    param($Value)
+    if ($null -eq $Value -or -not ($Value -is [datetime])) { return '' }
+    if ($Value.Year -lt 2000) { return '' }
+    return ConvertTo-IRUtcString -DateTime $Value -AssumeKind Local
+}
+
+# 목적: 작업 하나를 scheduled_tasks.csv 행으로 만든다. 칸별로 읽기 실패를 ErrorReason에 남긴다.
+# 입력: IRegisteredTask, 폴더 경로. 출력: 행 객체.
+function ConvertTo-EATaskRow {
+    param($Task, [string]$FolderPath)
+    $errors = New-Object System.Collections.Generic.List[string]
+    $taskPath = if ($FolderPath -eq '\') { '\' } else { $FolderPath + '\' }
+    $row = [ordered]@{
+        TaskPath = $taskPath; TaskName = [string]$Task.Name; State = ''; Author = ''
+        Triggers = ''; Actions = ''; Account = ''; LastRunTime_UTC = ''; NextRunTime_UTC = ''
+        ObservedTime_UTC = (Get-IRUtcNow); ErrorReason = ''
+    }
+
+    try {
+        $states = @{ 0 = 'Unknown'; 1 = 'Disabled'; 2 = 'Queued'; 3 = 'Ready'; 4 = 'Running' }   # TASK_STATE
+        $stateId = [int]$Task.State
+        $row.State = if ($states.ContainsKey($stateId)) { $states[$stateId] } else { [string]$stateId }
+    }
+    catch { $errors.Add(('{0}: State' -f (Get-IRErrorCode -ErrorRecord $_))) }
+
+    $definition = $null
+    try { $definition = $Task.Definition }
+    catch {
+        $code = Get-IRErrorCode -ErrorRecord $_
+        foreach ($c in 'Author', 'Triggers', 'Actions', 'Account') { $errors.Add(('{0}: {1}' -f $code, $c)) }
+    }
+    if ($definition) {
+        try { $row.Author = [string]$definition.RegistrationInfo.Author } catch { $errors.Add(('{0}: Author' -f (Get-IRErrorCode -ErrorRecord $_))) }
+        try {
+            $row.Triggers = ConvertTo-IRJsonArray -Values @(foreach ($tr in $definition.Triggers) { ConvertTo-EATriggerText -Trigger $tr })
+        }
+        catch { $errors.Add(('{0}: Triggers' -f (Get-IRErrorCode -ErrorRecord $_))) }
+        try {
+            $row.Actions = ConvertTo-IRJsonArray -Values @(foreach ($ac in $definition.Actions) { ConvertTo-EAActionText -Action $ac })
+        }
+        catch { $errors.Add(('{0}: Actions' -f (Get-IRErrorCode -ErrorRecord $_))) }
+        try {
+            $account = [string]$definition.Principal.UserId
+            if (-not $account) { $account = [string]$definition.Principal.GroupId }
+            $row.Account = $account
+        }
+        catch { $errors.Add(('{0}: Account' -f (Get-IRErrorCode -ErrorRecord $_))) }
+    }
+
+    try { $row.LastRunTime_UTC = ConvertTo-EATaskTime -Value $Task.LastRunTime } catch { $errors.Add(('{0}: LastRunTime_UTC' -f (Get-IRErrorCode -ErrorRecord $_))) }
+    try { $row.NextRunTime_UTC = ConvertTo-EATaskTime -Value $Task.NextRunTime } catch { $errors.Add(('{0}: NextRunTime_UTC' -f (Get-IRErrorCode -ErrorRecord $_))) }
+
+    $row.ErrorReason = Join-IRErrorReason -Entries $errors.ToArray()
+    return [pscustomobject]$row
+}
+
+<#
+.SYNOPSIS
+    예약 작업을 scheduled_tasks.csv로 저장한다(작업 스케줄러 COM, 숨김 작업 포함, 읽기 전용).
+.DESCRIPTION
+    CIM(Get-ScheduledTask)은 Monthly·MonthlyDOW·Custom 트리거를 구분하지 못해 COM의 트리거 유형 번호를 쓴다.
+    필수: TaskPath, TaskName, Actions. Triggers, Actions는 JSON 배열 문자열.
+    SD를 지운 숨김 작업(API로 보이지 않는 작업)은 범위에서 제외한다.
+    하위 폴더를 열지 못하면 그 폴더만 빼고 PARTIAL, Reason에 폴더 목록.
+.OUTPUTS
+    없음(collection_log 기록).
+#>
+function Invoke-EAScheduledTaskCollection {
+    $cols = @('TaskPath', 'TaskName', 'State', 'Author', 'Triggers', 'Actions', 'Account', 'LastRunTime_UTC', 'NextRunTime_UTC')
+    $rel = '20_event_autorun\autorun\scheduled_tasks.csv'
+    Invoke-IRCollectionItem -ItemId 'FR-04' -ItemName 'scheduled_tasks' -Source 'Schedule.Service (COM)' `
+        -FailureCsv @{ RelativePath = $rel; Columns = $cols } -ScriptBlock {
+        $service = Connect-EATaskService
+        $rows = New-Object System.Collections.Generic.List[object]
+        $failedFolders = New-Object System.Collections.Generic.List[string]
+        $pending = New-Object System.Collections.Generic.Stack[object]
+        $pending.Push($service.GetFolder('\'))
+        while ($pending.Count -gt 0) {
+            $folder = $pending.Pop()
+            $folderPath = [string]$folder.Path
+            try {
+                foreach ($task in $folder.GetTasks(1)) { $rows.Add((ConvertTo-EATaskRow -Task $task -FolderPath $folderPath)) }   # 1 = 숨김 작업 포함
+                foreach ($sub in $folder.GetFolders(0)) { $pending.Push($sub) }
+            }
+            catch {
+                $failedFolders.Add(('{0} ({1}: {2})' -f $folderPath, (Get-IRErrorCode -ErrorRecord $_), $_.Exception.Message))
+            }
+        }
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($service)
+
+        $partial = $failedFolders.Count -gt 0
+        $status = Resolve-IRItemStatus -Rows $rows.ToArray() -RequiredColumns @('TaskPath', 'TaskName', 'Actions') -PartialItem:$partial
+        $csv = Export-IRCsv -RelativePath $rel -Columns $cols -Rows $rows.ToArray() -Status $status
+        $reason = if ($partial) { 'Folder not readable: ' + ($failedFolders -join '; ') } else { '' }
+        @{ Status = $status; RecordCount = $csv.RecordCount; Reason = $reason; OutputFile = $rel }
+    }
+}
+
+#endregion
+
 <#
 .SYNOPSIS
     20번 모듈 진입 함수. FR-04 이벤트 및 자동 실행 항목을 순서대로 수집한다.
@@ -190,4 +335,5 @@ function Invoke-IRModule {
 
     # 2. 자동 실행 설정
     Invoke-EAServiceCollection
+    Invoke-EAScheduledTaskCollection
 }
