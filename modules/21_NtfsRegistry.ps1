@@ -382,6 +382,8 @@ function Get-NRHiveFile {
       일부만 확보                   PARTIAL  (예: 본체는 확보, LOG1 실패)
       하나도 확보하지 못함          FAILED   본체 복사의 ErrorCode
     RecordCount: 확보한 파일 수. OutputFile: 본체 결과 경로(본체를 못 받았으면 결과 폴더).
+    Reason: 원인이 같은 파일은 한 번만 적는다(예: 'SYSTEM, SYSTEM.LOG1: QueryFailed: ... '<file>' ...').
+            원인 문장 안의 원본 경로는 '<file>'로 바꿔 파일 이름만 다른 같은 원인을 묶는다.
 #>
 function Copy-NRHive {
     param([string]$SourceDir, [string]$HiveName, [string]$RelativeDir, [string]$RegistryPath = '')
@@ -400,7 +402,14 @@ function Copy-NRHive {
     $mainRel = ''
     $mainCode = ''
     $usedRegSave = $false
-    $notes = New-Object System.Collections.Generic.List[string]
+    # 원인 문장 → 해당 파일 이름 목록(처음 나온 순서 유지). 같은 원인은 한 번만 적기 위해 묶는다.
+    $notes = New-Object System.Collections.Specialized.OrderedDictionary
+    $addNote = {
+        param([string]$Leaf, [string]$Text, [string]$Src)
+        $key = [regex]::Replace($Text, [regex]::Escape($Src), '<file>', [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        if (-not $notes.Contains($key)) { $notes.Add($key, (New-Object System.Collections.Generic.List[string])) }
+        $notes[$key].Add($Leaf)
+    }
     foreach ($src in $targets) {
         $leaf = [IO.Path]::GetFileName($src)
         $rel = '{0}\{1}' -f $RelativeDir, $leaf
@@ -409,10 +418,10 @@ function Copy-NRHive {
         if ($r.Success) {
             $copied++
             if ($isMain) { $mainRel = $rel }
-            if ($r.Message) { $notes.Add(('{0}: {1}' -f $leaf, $r.Message)) }
+            if ($r.Message) { & $addNote $leaf ([string]$r.Message) $src }
             continue
         }
-        $notes.Add(('{0}: {1}: {2}' -f $leaf, $r.ErrorCode, $r.Message))
+        & $addNote $leaf ('{0}: {1}' -f $r.ErrorCode, $r.Message) $src
         if (-not $isMain) { continue }
 
         # 본체 원본 확보 실패: 로드된 하이브면 reg save로 사본을 남긴다(발주처 Q7).
@@ -423,15 +432,15 @@ function Copy-NRHive {
                 $copied++
                 $mainRel = $rel
                 $usedRegSave = $true
-                $notes.Add(('{0}: saved by reg save from {1} (copy, not original)' -f $leaf, $RegistryPath))
+                & $addNote $leaf ('saved by reg save from {0} (copy, not original)' -f $RegistryPath) $src
             }
             else {
-                $notes.Add(('{0}: RegSave: {1}: {2}' -f $leaf, $s.ErrorCode, $s.Message))
+                & $addNote $leaf ('RegSave: {0}: {1}' -f $s.ErrorCode, $s.Message) $src
             }
         }
     }
 
-    $reason = $notes -join ' / '
+    $reason = (@(foreach ($k in $notes.Keys) { '{0}: {1}' -f ($notes[$k] -join ', '), $k }) -join ' / ')
     if ($copied -eq $targets.Count -and -not $usedRegSave) {
         return @{ Status = 'SUCCESS'; RecordCount = $copied; OutputFile = $mainRel; Reason = $reason }
     }
