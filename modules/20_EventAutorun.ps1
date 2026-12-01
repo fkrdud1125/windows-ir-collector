@@ -317,6 +317,143 @@ function Invoke-EAScheduledTaskCollection {
 
 #endregion
 
+#region 레지스트리 공통(run_keys, winlogon, proxy)
+
+# 목적: 대상 사용자를 하이브 로드 여부로 나눈다(레지스트리 항목용).
+# 입력: Invoke-IRModule이 만든 사용자 정보 {Users, UserError}.
+# 출력: {Loaded(사용자 배열), Notes(Reason에 넣을 문자열 배열)}. 미로드·고아 프로필·목록 조회 실패를 Notes에 남긴다.
+function Get-EAHiveScope {
+    param([pscustomobject]$UserInfo)
+    $notes = New-Object System.Collections.Generic.List[string]
+    if ($UserInfo.UserError) { $notes.Add($UserInfo.UserError) }
+    $loaded = @($UserInfo.Users | Where-Object { $_.HiveLoaded -and $_.UserSid })
+    $notLoaded = @($UserInfo.Users | Where-Object { -not ($_.HiveLoaded -and $_.UserSid) } | ForEach-Object { $_.Label })
+    if ($notLoaded.Count -gt 0) { $notes.Add('Hive not loaded: ' + ($notLoaded -join ', ')) }
+    return [pscustomobject]@{ Loaded = $loaded; Notes = $notes }
+}
+
+<#
+.SYNOPSIS
+    레지스트리 키(필요하면 하위 키까지)의 값을 run_keys·winlogon 형식 행으로 만든다.
+.PARAMETER Hive
+    LocalMachine 또는 Users.
+.PARAMETER KeyPath
+    CSV에 쓸 KeyPath(하이브·SID 제외, 예: 'SOFTWARE\Microsoft\Windows\CurrentVersion\Run').
+.PARAMETER User
+    HKU일 때 대상 사용자(Get-IRTargetUser 항목). HKLM이면 $null.
+.PARAMETER Recurse
+    하위 키 값까지 읽는다(RunOnceEx).
+.PARAMETER Redact
+    ValueData를 '<REDACTED>'로 바꿀 값 이름.
+.OUTPUTS
+    {Rows, KeyErrors}. 키가 없으면 둘 다 비어 있다. 키를 열지 못하면 KeyErrors에 '<경로> (<코드>)'.
+#>
+function Get-EARegistryValueSet {
+    param(
+        [ValidateSet('LocalMachine', 'Users')][string]$Hive,
+        [string]$KeyPath,
+        $User,
+        [switch]$Recurse,
+        [string[]]$Redact = @()
+    )
+    $rows = New-Object System.Collections.Generic.List[object]
+    $keyErrors = New-Object System.Collections.Generic.List[string]
+    $prefix = if ($Hive -eq 'Users') { $User.UserSid + '\' } else { '' }
+    $hiveName = if ($Hive -eq 'Users') { 'HKU' } else { 'HKLM' }
+    $userName = if ($User) { [string]$User.UserName } else { '' }
+    $userSid = if ($User) { [string]$User.UserSid } else { '' }
+    $userError = if ($User) { [string]$User.ErrorReason } else { '' }
+
+    $pending = New-Object System.Collections.Generic.Queue[string]
+    $pending.Enqueue($KeyPath)
+    while ($pending.Count -gt 0) {
+        $path = $pending.Dequeue()
+        $r = Get-IRRegistryValue -Hive $Hive -SubKey ($prefix + $path)
+        if ($r.ErrorCode) { $keyErrors.Add(('{0} ({1})' -f $r.KeyPath, $r.ErrorCode)); continue }
+        if (-not $r.KeyFound) { continue }
+        foreach ($v in $r.Values) {
+            $entries = @($userError)
+            $data = $v.Data
+            if ($v.ErrorCode) { $entries += ('{0}: ValueData' -f $v.ErrorCode); $data = '' }
+            elseif ($Redact -contains $v.Name) { $data = '<REDACTED>' }
+            $rows.Add([pscustomobject]@{
+                    Hive = $hiveName; UserName = $userName; UserSid = $userSid; KeyPath = $path
+                    ValueName = $v.Name; ValueData = $data
+                    ObservedTime_UTC = (Get-IRUtcNow); ErrorReason = (Join-IRErrorReason -Entries $entries)
+                })
+        }
+        if ($Recurse) {
+            $sub = Get-IRRegistrySubKeyName -Hive $Hive -SubKey ($prefix + $path)
+            if ($sub.ErrorCode) { $keyErrors.Add(('{0} (subkeys: {1})' -f $sub.KeyPath, $sub.ErrorCode)); continue }
+            foreach ($n in $sub.Names) { $pending.Enqueue($path + '\' + $n) }
+        }
+    }
+    return [pscustomobject]@{ Rows = $rows.ToArray(); KeyErrors = $keyErrors.ToArray() }
+}
+
+#endregion
+
+#region autorun - run_keys
+
+<#
+.SYNOPSIS
+    Run 계열 키를 run_keys.csv로 저장한다(HKLM + 로드된 HKU, 읽기 전용, reg load 없음).
+.DESCRIPTION
+    HKLM: Run, RunOnce, RunOnceEx(하위 키 포함), Policies\Explorer\Run, WOW6432Node의 Run·RunOnce.
+    HKU : Run, RunOnce, RunOnceEx(하위 키 포함), Policies\Explorer\Run.
+    필수: KeyPath, ValueName, ValueData. 값은 원본 그대로(환경 변수 펼치지 않음, MULTI_SZ는 JSON 배열).
+    하이브 미로드 사용자·키 접근 실패가 있으면 PARTIAL(0행이어도), Reason에 목록.
+.PARAMETER UserInfo
+    Invoke-IRModule이 만든 사용자 정보 {Users, UserError}.
+.OUTPUTS
+    없음(collection_log 기록).
+#>
+function Invoke-EARunKeyCollection {
+    param([pscustomobject]$UserInfo)
+    $cols = @('Hive', 'UserName', 'UserSid', 'KeyPath', 'ValueName', 'ValueData')
+    $rel = '20_event_autorun\autorun\run_keys.csv'
+    $scope = Get-EAHiveScope -UserInfo $UserInfo
+    Invoke-IRCollectionItem -ItemId 'FR-04' -ItemName 'run_keys' -Source 'HKLM, HKU\<SID> Run/RunOnce/RunOnceEx/Policies\Explorer\Run' `
+        -FailureCsv @{ RelativePath = $rel; Columns = $cols } -ScriptBlock {
+        $cv = 'SOFTWARE\Microsoft\Windows\CurrentVersion'
+        $machineKeys = @(
+            @{ Path = "$cv\Run"; Recurse = $false }, @{ Path = "$cv\RunOnce"; Recurse = $false }, @{ Path = "$cv\RunOnceEx"; Recurse = $true },
+            @{ Path = "$cv\Policies\Explorer\Run"; Recurse = $false },
+            @{ Path = 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; Recurse = $false },
+            @{ Path = 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce'; Recurse = $false }
+        )
+        $ucv = 'Software\Microsoft\Windows\CurrentVersion'
+        $userKeys = @(
+            @{ Path = "$ucv\Run"; Recurse = $false }, @{ Path = "$ucv\RunOnce"; Recurse = $false }, @{ Path = "$ucv\RunOnceEx"; Recurse = $true },
+            @{ Path = "$ucv\Policies\Explorer\Run"; Recurse = $false }
+        )
+
+        $rows = New-Object System.Collections.Generic.List[object]
+        $keyErrors = New-Object System.Collections.Generic.List[string]
+        foreach ($k in $machineKeys) {
+            $r = Get-EARegistryValueSet -Hive LocalMachine -KeyPath $k.Path -Recurse:([bool]$k.Recurse)
+            foreach ($x in $r.Rows) { $rows.Add($x) }
+            foreach ($e in $r.KeyErrors) { $keyErrors.Add($e) }
+        }
+        foreach ($u in $scope.Loaded) {
+            foreach ($k in $userKeys) {
+                $r = Get-EARegistryValueSet -Hive Users -KeyPath $k.Path -User $u -Recurse:([bool]$k.Recurse)
+                foreach ($x in $r.Rows) { $rows.Add($x) }
+                foreach ($e in $r.KeyErrors) { $keyErrors.Add($e) }
+            }
+        }
+
+        $notes = New-Object System.Collections.Generic.List[string]
+        foreach ($n in $scope.Notes) { $notes.Add($n) }
+        if ($keyErrors.Count -gt 0) { $notes.Add('Key not readable: ' + ($keyErrors -join ', ')) }
+        $status = Resolve-IRItemStatus -Rows $rows.ToArray() -RequiredColumns @('KeyPath', 'ValueName', 'ValueData') -PartialItem:($notes.Count -gt 0)
+        $csv = Export-IRCsv -RelativePath $rel -Columns $cols -Rows $rows.ToArray() -Status $status
+        @{ Status = $status; RecordCount = $csv.RecordCount; Reason = ($notes -join ' / '); OutputFile = $rel }
+    }
+}
+
+#endregion
+
 <#
 .SYNOPSIS
     20번 모듈 진입 함수. FR-04 이벤트 및 자동 실행 항목을 순서대로 수집한다.
@@ -333,7 +470,13 @@ function Invoke-IRModule {
     # 1. 이벤트 로그: 수집 과정(WMI·PowerShell)이 남기는 흔적보다 먼저 내보낸다.
     Invoke-EAEvtxCollection -Context $Context
 
-    # 2. 자동 실행 설정
+    # 2. 대상 사용자(한 번만 조회해 사용자별 항목이 함께 쓴다). 실패해도 HKLM·AllUsers 쪽은 계속 수집한다.
+    $userInfo = [pscustomobject]@{ Users = @(); UserError = '' }
+    try { $userInfo.Users = @(Get-IRTargetUser -ErrorAction Stop) }
+    catch { $userInfo.UserError = 'Target user list failed: ' + $_.Exception.Message }
+
+    # 3. 자동 실행 설정
     Invoke-EAServiceCollection
     Invoke-EAScheduledTaskCollection
+    Invoke-EARunKeyCollection -UserInfo $userInfo
 }

@@ -49,3 +49,21 @@ if (-not (Get-ScheduledTask -TaskPath '\IRTest\' -TaskName 'IRTestTask' -ErrorAc
     Register-ScheduledTask -TaskPath '\IRTest\' -TaskName 'IRTestTask' -Xml $taskXml | Out-Null
 }
 #endregion
+
+#region run_keys
+# HKLM Run(REG_SZ, REG_MULTI_SZ), HKLM WOW6432Node Run, HKLM RunOnceEx\IRTest0001, 현재 사용자(HKU) Run(REG_EXPAND_SZ)
+# 확인(run_keys.csv):
+#   HKLM / SOFTWARE\Microsoft\Windows\CurrentVersion\Run / IRTestRun   / "C:\ProgramData\IRTest\run.exe" -k
+#   HKLM / SOFTWARE\Microsoft\Windows\CurrentVersion\Run / IRTestMulti / ["C:\\ProgramData\\IRTest\\a.exe","-x"]
+#   HKLM / SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run / IRTestRun32 / C:\ProgramData\IRTest\run32.exe
+#   HKLM / SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnceEx\IRTest0001 / IRTestEx / C:\ProgramData\IRTest\ex.exe
+#   HKU  / <이 계정> / Software\Microsoft\Windows\CurrentVersion\Run / IRTestUserRun / %APPDATA%\IRTest\u.exe (펼치지 않은 원문)
+$cvRun = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
+New-ItemProperty -Path $cvRun -Name 'IRTestRun' -PropertyType String -Value '"C:\ProgramData\IRTest\run.exe" -k' -Force | Out-Null
+New-ItemProperty -Path $cvRun -Name 'IRTestMulti' -PropertyType MultiString -Value @('C:\ProgramData\IRTest\a.exe', '-x') -Force | Out-Null
+New-ItemProperty -Path 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run' -Name 'IRTestRun32' -PropertyType String -Value 'C:\ProgramData\IRTest\run32.exe' -Force | Out-Null
+$runOnceEx = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnceEx\IRTest0001'
+if (-not (Test-Path $runOnceEx)) { New-Item -Path $runOnceEx -Force | Out-Null }
+New-ItemProperty -Path $runOnceEx -Name 'IRTestEx' -PropertyType String -Value 'C:\ProgramData\IRTest\ex.exe' -Force | Out-Null
+New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'IRTestUserRun' -PropertyType ExpandString -Value '%APPDATA%\IRTest\u.exe' -Force | Out-Null
+#endregion

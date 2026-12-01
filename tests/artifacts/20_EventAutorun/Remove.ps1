@@ -27,3 +27,10 @@ $scheduler = New-Object -ComObject 'Schedule.Service'
 $scheduler.Connect()
 try { $scheduler.GetFolder('\').DeleteFolder('IRTest', 0) } catch { Write-Verbose '\IRTest 폴더 없음 또는 비어 있지 않음' }
 #endregion
+
+#region run_keys
+Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'IRTestRun', 'IRTestMulti' -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run' -Name 'IRTestRun32' -ErrorAction SilentlyContinue
+Remove-Item -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnceEx\IRTest0001' -Recurse -ErrorAction SilentlyContinue
+Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'IRTestUserRun' -ErrorAction SilentlyContinue
+#endregion
