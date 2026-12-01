@@ -616,6 +616,51 @@ function Invoke-EAStartupFolderCollection {
 
 #endregion
 
+#region autorun - winlogon
+
+<#
+.SYNOPSIS
+    Winlogon 키 자체의 값 전체를 winlogon.csv로 저장한다(HKLM + 로드된 HKU, 읽기 전용).
+.DESCRIPTION
+    하위 키(Notify, GPExtensions 등)와 WOW6432Node는 제외한다.
+    DefaultPassword(자동 로그온 평문 암호)는 ValueData를 '<REDACTED>'로 기록한다.
+    필수: KeyPath, ValueName. 하이브 미로드 사용자·키 접근 실패가 있으면 PARTIAL(0행이어도).
+.PARAMETER UserInfo
+    Invoke-IRModule이 만든 사용자 정보 {Users, UserError}.
+.OUTPUTS
+    없음(collection_log 기록).
+#>
+function Invoke-EAWinlogonCollection {
+    param([pscustomobject]$UserInfo)
+    $cols = @('Hive', 'UserName', 'UserSid', 'KeyPath', 'ValueName', 'ValueData')
+    $rel = '20_event_autorun\autorun\winlogon.csv'
+    $scope = Get-EAHiveScope -UserInfo $UserInfo
+    Invoke-IRCollectionItem -ItemId 'FR-04' -ItemName 'winlogon' -Source 'HKLM, HKU\<SID> ...\Windows NT\CurrentVersion\Winlogon' `
+        -FailureCsv @{ RelativePath = $rel; Columns = $cols } -ScriptBlock {
+        $redact = @('DefaultPassword')
+        $rows = New-Object System.Collections.Generic.List[object]
+        $keyErrors = New-Object System.Collections.Generic.List[string]
+
+        $r = Get-EARegistryValueSet -Hive LocalMachine -KeyPath 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Redact $redact
+        foreach ($x in $r.Rows) { $rows.Add($x) }
+        foreach ($e in $r.KeyErrors) { $keyErrors.Add($e) }
+        foreach ($u in $scope.Loaded) {
+            $r = Get-EARegistryValueSet -Hive Users -KeyPath 'Software\Microsoft\Windows NT\CurrentVersion\Winlogon' -User $u -Redact $redact
+            foreach ($x in $r.Rows) { $rows.Add($x) }
+            foreach ($e in $r.KeyErrors) { $keyErrors.Add($e) }
+        }
+
+        $notes = New-Object System.Collections.Generic.List[string]
+        foreach ($n in $scope.Notes) { $notes.Add($n) }
+        if ($keyErrors.Count -gt 0) { $notes.Add('Key not readable: ' + ($keyErrors -join ', ')) }
+        $status = Resolve-IRItemStatus -Rows $rows.ToArray() -RequiredColumns @('KeyPath', 'ValueName') -PartialItem:($notes.Count -gt 0)
+        $csv = Export-IRCsv -RelativePath $rel -Columns $cols -Rows $rows.ToArray() -Status $status
+        @{ Status = $status; RecordCount = $csv.RecordCount; Reason = ($notes -join ' / '); OutputFile = $rel }
+    }
+}
+
+#endregion
+
 <#
 .SYNOPSIS
     20번 모듈 진입 함수. FR-04 이벤트 및 자동 실행 항목을 순서대로 수집한다.
@@ -642,4 +687,5 @@ function Invoke-IRModule {
     Invoke-EAScheduledTaskCollection
     Invoke-EARunKeyCollection -UserInfo $userInfo
     Invoke-EAStartupFolderCollection -UserInfo $userInfo
+    Invoke-EAWinlogonCollection -UserInfo $userInfo
 }

@@ -47,3 +47,14 @@ Remove-Item -LiteralPath (Join-Path $env:ProgramData 'Microsoft\Windows\Start Me
 Remove-Item -LiteralPath (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup\irtest_hidden.bat') -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath "$irDir\UserStartup" -Recurse -Force -ErrorAction SilentlyContinue
 #endregion
+
+#region winlogon
+$wlKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+Remove-ItemProperty -Path $wlKey -Name 'IRTestValue' -ErrorAction SilentlyContinue
+# DefaultPassword는 New.ps1이 만든 경우에만 지운다(원래 있던 값은 건드리지 않음)
+if (Test-Path 'C:\ProgramData\IRTest\created_defaultpassword.txt') {
+    Remove-ItemProperty -Path $wlKey -Name 'DefaultPassword' -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath 'C:\ProgramData\IRTest\created_defaultpassword.txt' -ErrorAction SilentlyContinue
+}
+Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name 'IRTestUserValue' -ErrorAction SilentlyContinue
+#endregion

@@ -93,3 +93,22 @@ if (-not (Test-Path "$irDir\orig_startup.txt")) {
 }
 Set-ItemProperty -Path $usfKey.PSPath -Name 'Startup' -Value "$irDir\UserStartup" -Type ExpandString
 #endregion
+
+#region winlogon
+# Windows가 쓰지 않는 시험용 값 + DefaultPassword(가림 확인용). 로그온 동작에 영향을 주는 Userinit·Shell은 건드리지 않는다.
+# DefaultPassword는 원래 없을 때만 만들고, 만들었다는 표시를 남겨 Remove.ps1이 그때만 지운다.
+# 확인(winlogon.csv):
+#   HKLM / SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon / IRTestValue / C:\ProgramData\IRTest\wl.exe
+#   HKLM / 같음 / DefaultPassword / <REDACTED>   (실제 값 IR-TEST-PASSWORD가 CSV에 없어야 함)
+#   HKU  / <이 계정> / Software\Microsoft\Windows NT\CurrentVersion\Winlogon / IRTestUserValue / IR-TEST-USER
+$wlKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+New-ItemProperty -Path $wlKey -Name 'IRTestValue' -PropertyType String -Value 'C:\ProgramData\IRTest\wl.exe' -Force | Out-Null
+if ($null -eq (Get-Item $wlKey).GetValue('DefaultPassword', $null)) {
+    New-ItemProperty -Path $wlKey -Name 'DefaultPassword' -PropertyType String -Value 'IR-TEST-PASSWORD' | Out-Null
+    New-Item -ItemType Directory -Path 'C:\ProgramData\IRTest' -Force | Out-Null
+    Set-Content -LiteralPath 'C:\ProgramData\IRTest\created_defaultpassword.txt' -Value 'created by New.ps1' -Encoding ASCII
+}
+$wlUser = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
+if (-not (Test-Path $wlUser)) { New-Item -Path $wlUser -Force | Out-Null }
+New-ItemProperty -Path $wlUser -Name 'IRTestUserValue' -PropertyType String -Value 'IR-TEST-USER' -Force | Out-Null
+#endregion
