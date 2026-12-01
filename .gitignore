@@ -4,6 +4,14 @@ tools/*.dll
 tools/*.zip
 tools/bin/
 
-# 수집 결과 폴더
-output/
-IR_*/
+# 수집 결과 폴더: <사건번호>_<PC명>_<YYYYMMDDTHHMMSSZ>\ (저장소 루트에 생긴 경우)
+/*_*_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z/
+
+# samples/: 예시 결과 중 CSV·JSON·80_report 로그만 커밋
+# (memory.raw, *.evtx, MFT.bin, 하이브, 브라우저 DB 등 원본 증거물은 제외)
+samples/**
+!samples/**/
+!samples/.gitkeep
+!samples/**/*.csv
+!samples/**/*.json
+!samples/**/80_report/*.txt
