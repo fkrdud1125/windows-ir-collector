@@ -5,7 +5,7 @@
     진입 함수: Invoke-IRModule -Context. 내부 함수 접두사: NR.
     lib(Log → Tools → Common → Precheck)는 메인이 불러온 상태를 전제로 한다.
     잠긴 파일은 Copy-IRFile -Mode RawCopyFirst(RawCopy → 일반 복사)로 확보한다.
-    RawCopy가 실패했을 때의 reg save 대체 방식은 lib에 함수가 없어 아직 쓰지 않는다(하이브는 FAILED 또는 PARTIAL).
+    하이브 본체를 RawCopy·일반 복사로 받지 못하면 Save-IRRegistryHive(reg save)로 사본을 남기고 PARTIAL로 기록한다(발주처 Q7).
 #>
 
 #region 볼륨: $LogFile, $UsnJrnl:$J, $UsnJrnl:$Max, $MFT, $Secure:$SDS
@@ -112,7 +112,9 @@ function Test-NRUsnJournal {
     param([pscustomobject]$Volume)
     $exe = Join-Path $env:SystemRoot 'System32\fsutil.exe'
     try {
-        $lines = & $exe usn queryjournal ($Volume.Letter + ':') 2>&1 | ForEach-Object { [string]$_ }
+        # PS 5.1은 표준 오류의 빈 줄을 'System.Management.Automation.RemoteException' 문자열로 바꾸므로 걸러 낸다.
+        $lines = & $exe usn queryjournal ($Volume.Letter + ':') 2>&1 | ForEach-Object { [string]$_ } |
+            Where-Object { $_ -and $_ -ne 'System.Management.Automation.RemoteException' }
         $code = $LASTEXITCODE
         return [pscustomobject]@{ Active = ($code -eq 0); ExitCode = $code; Output = ((@($lines) -join ' ') -replace '\s+', ' ').Trim() }
     }
@@ -214,17 +216,21 @@ function Get-NRHiveFile {
     본체 파일명.
 .PARAMETER RelativeDir
     결과 폴더(결과 루트 기준). 파일은 원래 이름 그대로 저장한다.
+.PARAMETER RegistryPath
+    본체 복사(RawCopy → 일반 복사)가 모두 실패했을 때 reg save로 저장할 키(예: 'HKLM\SAM', 'HKU\<SID>').
+    빈 값이면 reg save를 하지 않는다(로드되지 않은 사용자 하이브 등).
 .OUTPUTS
     Invoke-IRCollectionItem 결과 형식 @{Status; RecordCount; Reason; OutputFile}.
       본체 없음                     ABSENT   TargetAbsent
       폴더를 읽지 못함              FAILED   AccessDenied·QueryFailed
-      대상 파일 모두 확보           SUCCESS
+      대상 파일 모두 원본 그대로    SUCCESS
+      본체를 reg save 사본으로 확보 PARTIAL  (원본이 아닌 사본, 문서 2.1)
       일부만 확보                   PARTIAL  (예: 본체는 확보, LOG1 실패)
       하나도 확보하지 못함          FAILED   본체 복사의 ErrorCode
-    RecordCount: 복사한 파일 수. OutputFile: 본체 결과 경로(본체를 못 받았으면 결과 폴더).
+    RecordCount: 확보한 파일 수. OutputFile: 본체 결과 경로(본체를 못 받았으면 결과 폴더).
 #>
 function Copy-NRHive {
-    param([string]$SourceDir, [string]$HiveName, [string]$RelativeDir)
+    param([string]$SourceDir, [string]$HiveName, [string]$RelativeDir, [string]$RegistryPath = '')
     $files = Get-NRHiveFile -SourceDir $SourceDir -HiveName $HiveName
     if ($files.ErrorCode) {
         return @{ Status = 'FAILED'; RecordCount = 0; OutputFile = ''
@@ -239,24 +245,40 @@ function Copy-NRHive {
     $copied = 0
     $mainRel = ''
     $mainCode = ''
+    $usedRegSave = $false
     $notes = New-Object System.Collections.Generic.List[string]
     foreach ($src in $targets) {
         $leaf = [IO.Path]::GetFileName($src)
         $rel = '{0}\{1}' -f $RelativeDir, $leaf
+        $isMain = ($src -eq $files.MainPath)
         $r = Copy-IRFile -SourcePath $src -RelativeDestination $rel -ItemId 'FR-05' -Mode RawCopyFirst
         if ($r.Success) {
             $copied++
-            if ($src -eq $files.MainPath) { $mainRel = $rel }
+            if ($isMain) { $mainRel = $rel }
             if ($r.Message) { $notes.Add(('{0}: {1}' -f $leaf, $r.Message)) }
+            continue
         }
-        else {
-            if ($src -eq $files.MainPath) { $mainCode = [string]$r.ErrorCode }
-            $notes.Add(('{0}: {1}: {2}' -f $leaf, $r.ErrorCode, $r.Message))
+        $notes.Add(('{0}: {1}: {2}' -f $leaf, $r.ErrorCode, $r.Message))
+        if (-not $isMain) { continue }
+
+        # 본체 원본 확보 실패: 로드된 하이브면 reg save로 사본을 남긴다(발주처 Q7).
+        $mainCode = [string]$r.ErrorCode
+        if ($RegistryPath) {
+            $s = Save-IRRegistryHive -RegistryPath $RegistryPath -RelativeDestination $rel -ItemId 'FR-05' -OriginalName $leaf
+            if ($s.Success) {
+                $copied++
+                $mainRel = $rel
+                $usedRegSave = $true
+                $notes.Add(('{0}: saved by reg save from {1} (copy, not original)' -f $leaf, $RegistryPath))
+            }
+            else {
+                $notes.Add(('{0}: RegSave: {1}: {2}' -f $leaf, $s.ErrorCode, $s.Message))
+            }
         }
     }
 
     $reason = $notes -join ' / '
-    if ($copied -eq $targets.Count) {
+    if ($copied -eq $targets.Count -and -not $usedRegSave) {
         return @{ Status = 'SUCCESS'; RecordCount = $copied; OutputFile = $mainRel; Reason = $reason }
     }
     if ($copied -gt 0) {
@@ -272,9 +294,18 @@ function Copy-NRHive {
 # 입력: 없음. 출력: 없음.
 function Invoke-NRSystemHiveCollection {
     $configDir = Join-Path $env:SystemRoot 'System32\config'
-    foreach ($hive in 'SYSTEM', 'SOFTWARE', 'SAM', 'SECURITY', 'DEFAULT') {
+    # 하이브 파일 → reg save 대체 방식에 쓸 레지스트리 키
+    $hives = [ordered]@{
+        SYSTEM   = 'HKLM\SYSTEM'
+        SOFTWARE = 'HKLM\SOFTWARE'
+        SAM      = 'HKLM\SAM'
+        SECURITY = 'HKLM\SECURITY'
+        DEFAULT  = 'HKU\.DEFAULT'
+    }
+    foreach ($hive in @($hives.Keys)) {
+        $regPath = $hives[$hive]
         Invoke-IRCollectionItem -ItemId 'FR-05' -ItemName $hive -Source (Join-Path $configDir $hive) -ScriptBlock {
-            Copy-NRHive -SourceDir $configDir -HiveName $hive -RelativeDir '21_ntfs_registry\hives'
+            Copy-NRHive -SourceDir $configDir -HiveName $hive -RelativeDir '21_ntfs_registry\hives' -RegistryPath $regPath
         }
     }
 }
@@ -303,13 +334,15 @@ function Invoke-NRUserHiveCollection {
 
     foreach ($u in $users) {
         $relDir = '21_ntfs_registry\users\' + $u.FolderName
+        # reg save 대체 방식은 하이브가 로드된(로그인 중인) 사용자만 가능하다. 로드되지 않은 하이브는 잠겨 있지 않아 일반 복사로 받는다.
+        $canRegSave = ($u.HiveLoaded -and $u.UserSid)
         $hives = @(
-            @{ Name = 'NTUSER.DAT'; Dir = $u.ProfilePath },
-            @{ Name = 'UsrClass.dat'; Dir = (Join-Path $u.ProfilePath 'AppData\Local\Microsoft\Windows') }
+            @{ Name = 'NTUSER.DAT'; Dir = $u.ProfilePath; Reg = $(if ($canRegSave) { 'HKU\' + $u.UserSid } else { '' }) },
+            @{ Name = 'UsrClass.dat'; Dir = (Join-Path $u.ProfilePath 'AppData\Local\Microsoft\Windows'); Reg = $(if ($canRegSave) { 'HKU\' + $u.UserSid + '_Classes' } else { '' }) }
         )
         foreach ($h in $hives) {
             Invoke-IRCollectionItem -ItemId 'FR-05' -ItemName ('{0} ({1})' -f $h.Name, $u.FolderName) -Source (Join-Path $h.Dir $h.Name) -ScriptBlock {
-                Copy-NRHive -SourceDir $h.Dir -HiveName $h.Name -RelativeDir $relDir
+                Copy-NRHive -SourceDir $h.Dir -HiveName $h.Name -RelativeDir $relDir -RegistryPath $h.Reg
             }
         }
     }
