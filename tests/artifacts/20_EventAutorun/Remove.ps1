@@ -1,0 +1,19 @@
+﻿#Requires -Version 5.1
+# VM 전용: 시험용 VM에서만 실행한다. 대상 PC·개인 PC에서 실행하지 않는다.
+<#
+    20_EventAutorun 시험용 흔적 정리 (관리자 PowerShell 64비트)
+    New.ps1이 만든 흔적만 되돌린다. 이벤트 로그 자체는 지우지 않는다(로그 삭제 금지 원칙).
+#>
+
+#region evtx
+# eventcreate가 등록한 이벤트 원본 IRTest 제거(이미 기록된 이벤트는 남는다)
+if ([Diagnostics.EventLog]::SourceExists('IRTest')) { Remove-EventLog -Source 'IRTest' }
+# WMI-Activity 5858 이벤트는 되돌릴 대상이 없다.
+#endregion
+
+#region services
+# 시험용 서비스 삭제(Remove-Service는 PowerShell 6 이상이라 sc.exe 사용). 시작한 적 없는 서비스라 중지 단계는 없다.
+if (Get-Service -Name 'IRTestSvc' -ErrorAction SilentlyContinue) {
+    & "$env:SystemRoot\System32\sc.exe" delete IRTestSvc | Out-Null
+}
+#endregion

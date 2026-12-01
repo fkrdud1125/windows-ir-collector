@@ -90,8 +90,9 @@ function Export-EAEventLog {
     }
 
     $status = if ($count -gt 0) { 'SUCCESS' } else { 'EMPTY' }
+    # acquisition Status는 파일 확보 결과다. 0건 로그도 원본 그대로 내보냈으면 SUCCESS(collection_log만 EMPTY).
     Write-IRAcquisitionLog -ItemId 'FR-04' -SourcePath $Channel -OriginalName $fileName -OutputFile $relPath `
-        -Method 'WevtutilExport' -Status $status -AcquiredTime_UTC (Get-IRUtcNow)
+        -Method 'WevtutilExport' -Status 'SUCCESS' -AcquiredTime_UTC (Get-IRUtcNow)
     return @{ Status = $status; RecordCount = $count; Reason = $disabledNote; OutputFile = $relPath }
 }
 
@@ -131,6 +132,46 @@ function Invoke-EAEvtxCollection {
 
 #endregion
 
+#region autorun - services
+
+<#
+.SYNOPSIS
+    서비스 목록을 services.csv로 저장한다(Win32_Service만, 커널 드라이버 제외).
+.DESCRIPTION
+    필수: Name, State, PathName. PathName이 원본에 없으면 빈 칸, ErrorReason도 비운다.
+    Account는 Win32_Service.StartName(LocalSystem 등 이름 그대로).
+    조회 자체가 실패하면 래퍼가 FAILED와 상태 표시 행을 남긴다.
+.OUTPUTS
+    없음(collection_log 기록).
+#>
+function Invoke-EAServiceCollection {
+    $cols = @('Name', 'DisplayName', 'Description', 'State', 'StartMode', 'PathName', 'Account')
+    $rel = '20_event_autorun\autorun\services.csv'
+    Invoke-IRCollectionItem -ItemId 'FR-04' -ItemName 'services' -Source 'Win32_Service' `
+        -FailureCsv @{ RelativePath = $rel; Columns = $cols } -ScriptBlock {
+        $services = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop)
+        $observed = Get-IRUtcNow
+        $rows = foreach ($s in $services) {
+            [pscustomobject]@{
+                Name             = [string]$s.Name
+                DisplayName      = [string]$s.DisplayName
+                Description      = [string]$s.Description
+                State            = [string]$s.State
+                StartMode        = [string]$s.StartMode
+                PathName         = [string]$s.PathName
+                Account          = [string]$s.StartName
+                ObservedTime_UTC = $observed
+                ErrorReason      = ''
+            }
+        }
+        $status = Resolve-IRItemStatus -Rows $rows -RequiredColumns @('Name', 'State', 'PathName')
+        $csv = Export-IRCsv -RelativePath $rel -Columns $cols -Rows $rows -Status $status
+        @{ Status = $status; RecordCount = $csv.RecordCount; Reason = ''; OutputFile = $rel }
+    }
+}
+
+#endregion
+
 <#
 .SYNOPSIS
     20번 모듈 진입 함수. FR-04 이벤트 및 자동 실행 항목을 순서대로 수집한다.
@@ -146,4 +187,7 @@ function Invoke-IRModule {
 
     # 1. 이벤트 로그: 수집 과정(WMI·PowerShell)이 남기는 흔적보다 먼저 내보낸다.
     Invoke-EAEvtxCollection -Context $Context
+
+    # 2. 자동 실행 설정
+    Invoke-EAServiceCollection
 }
