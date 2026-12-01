@@ -450,13 +450,23 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
   - 예외: EVTX 항목은 이벤트 건수(`wevtutil gli`의 `numberOfLogRecords`)
 - `Reason`: 상세 오류 메시지. 외부 도구 실행이 실패한 경우에만 종료 코드와 오류 메시지를 함께 적는다(성공한 도구 정보는 system.json의 `Tools`).
 - 개발용 설정(`collect.json`의 `Modules`)으로 꺼진 모듈: 모듈당 한 행, Status `UNSUPPORTED`, Reason `module disabled by config (development only)`
-- 사전 점검 결과(경고 포함): ItemId `TR-02`로 점검 항목당 한 행
+- 사전 점검 결과(경고 포함): ItemId `TR-02`, ItemName `precheck_<점검 이름>`으로 점검 항목당 한 행
+
+  | 점검 결과 | Status | Reason |
+  |---|---|---|
+  | 통과 | `SUCCESS` | 빈 값 |
+  | 경고 후 진행(저장 경로가 시스템 드라이브 등) | `SUCCESS` | `WARNING: <상세>` |
+  | 공간 부족으로 메모리 수집만 생략 | `SUCCESS` | `SKIP MEMORY: <상세>` |
+  | OS 빌드 미지원(경고 후 진행) | `UNSUPPORTED` | `WARNING: <상세>` |
+  | 중단(관리자 권한 없음, 32비트 PowerShell, 저장 경로 없음·쓰기 불가) | `FAILED` | `STOP: <상세>` |
+
+  경고는 점검 자체가 정상으로 끝났고 수집도 계속되므로 FAILED로 집계하지 않는다. summary.txt는 Reason 접두사(`WARNING:`, `SKIP MEMORY:`, `STOP:`)로 골라 맨 위에 표시한다.
 
 **summary.txt**
 
 - 맨 위에 아래 내용을 눈에 띄게 표시한다(해당하는 경우).
   - `개발용 설정으로 꺼진 모듈이 있음: <모듈 목록>`
-  - 사전 점검 경고(OS 빌드 미지원, 저장 경로가 시스템 드라이브, 공간 부족으로 메모리 수집 생략 등)
+  - 사전 점검 경고·중단(collection_log의 TR-02 행 중 Reason이 `WARNING:`, `SKIP MEMORY:`, `STOP:`으로 시작하는 것)
 - 이어서 상태별 건수, 실패·부분 수집 항목 요약
 
 **acquisition.csv**
