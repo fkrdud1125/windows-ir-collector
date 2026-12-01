@@ -34,3 +34,16 @@ Remove-ItemProperty -Path 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentV
 Remove-Item -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnceEx\IRTest0001' -Recurse -ErrorAction SilentlyContinue
 Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'IRTestUserRun' -ErrorAction SilentlyContinue
 #endregion
+
+#region startup_folders
+$irDir = 'C:\ProgramData\IRTest'
+# Startup 리디렉션 원래 값으로 되돌리기(저장해 둔 값이 없으면 Windows 기본값)
+$usfPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+$orig = if (Test-Path "$irDir\orig_startup.txt") { (Get-Content -LiteralPath "$irDir\orig_startup.txt" -Encoding UTF8 | Select-Object -First 1) } else { '' }
+if (-not $orig) { $orig = '%USERPROFILE%\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup' }
+Set-ItemProperty -Path $usfPath -Name 'Startup' -Value $orig -Type ExpandString
+Remove-Item -LiteralPath "$irDir\orig_startup.txt" -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\StartUp\IRTestAll.lnk') -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup\irtest_hidden.bat') -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath "$irDir\UserStartup" -Recurse -Force -ErrorAction SilentlyContinue
+#endregion

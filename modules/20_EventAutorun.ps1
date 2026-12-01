@@ -454,6 +454,168 @@ function Invoke-EARunKeyCollection {
 
 #endregion
 
+#region autorun - startup_folders
+
+# 목적: 사용자 셸 폴더 경로의 환경 변수를 "그 사용자" 프로필 기준으로 펼친다.
+#       %USERPROFILE%, %APPDATA%, %LOCALAPPDATA%는 대상 프로필로, 나머지는 시스템 환경 변수로.
+# 입력: 원문 경로, 프로필 경로(AllUsers면 빈 값). 출력: 펼친 경로.
+function Expand-EAShellFolderPath {
+    param([string]$RawPath, [string]$ProfilePath)
+    $path = $RawPath
+    if ($ProfilePath) {
+        $map = [ordered]@{
+            '%USERPROFILE%'  = $ProfilePath
+            '%APPDATA%'      = (Join-Path $ProfilePath 'AppData\Roaming')
+            '%LOCALAPPDATA%' = (Join-Path $ProfilePath 'AppData\Local')
+        }
+        foreach ($k in $map.Keys) {
+            $path = [regex]::Replace($path, [regex]::Escape($k), $map[$k].Replace('$', '$$'), 'IgnoreCase')
+        }
+    }
+    return [Environment]::ExpandEnvironmentVariables($path)
+}
+
+# 목적: 바로가기(.lnk)의 실행 대상 경로를 읽는다(WScript.Shell, 읽기만 하고 Save하지 않음).
+#       WScript는 손상된 파일에도 오류 없이 빈 값을 돌려주므로 LNK 헤더(4C 00 00 00)를 먼저 확인한다.
+# 입력: WScript.Shell 객체, .lnk 경로. 출력: {Target, ErrorCode}.
+function Get-EAShortcutTarget {
+    param($Shell, [string]$Path)
+    try {
+        $fs = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        try {
+            $head = New-Object byte[] 4
+            $read = $fs.Read($head, 0, 4)
+        }
+        finally { $fs.Dispose() }
+        if ($read -lt 4 -or $head[0] -ne 0x4C -or $head[1] -ne 0 -or $head[2] -ne 0 -or $head[3] -ne 0) {
+            return [pscustomobject]@{ Target = ''; ErrorCode = 'QueryFailed' }
+        }
+        return [pscustomobject]@{ Target = [string]$Shell.CreateShortcut($Path).TargetPath; ErrorCode = '' }
+    }
+    catch {
+        return [pscustomobject]@{ Target = ''; ErrorCode = (Get-IRErrorCode -ErrorRecord $_) }
+    }
+}
+
+# 목적: 시작 폴더 하나의 최상위 파일(숨김 포함)을 행으로 만든다.
+# 입력: 범위(AllUsers/User), 사용자(또는 $null), 폴더 경로, WScript.Shell.
+# 출력: {Rows, Error}. 폴더가 없으면 둘 다 비어 있다. 폴더를 열지 못하면 Error에 '<경로> (<코드>)'.
+function Get-EAStartupFolderSet {
+    param([string]$Scope, $User, [string]$FolderPath, $Shell)
+    $rows = New-Object System.Collections.Generic.List[object]
+    if (-not [IO.Directory]::Exists($FolderPath)) { return [pscustomobject]@{ Rows = @(); Error = '' } }
+    try {
+        $files = @(Get-ChildItem -LiteralPath $FolderPath -Force -File -ErrorAction Stop)
+    }
+    catch {
+        return [pscustomobject]@{ Rows = @(); Error = ('{0} ({1})' -f $FolderPath, (Get-IRErrorCode -ErrorRecord $_)) }
+    }
+    foreach ($f in $files) {
+        $entries = @()
+        if ($User) { $entries += [string]$User.ErrorReason }
+        $target = ''
+        if ($f.Extension -ieq '.lnk') {
+            $t = Get-EAShortcutTarget -Shell $Shell -Path $f.FullName
+            $target = $t.Target
+            if ($t.ErrorCode) { $entries += ('{0}: TargetPath' -f $t.ErrorCode) }
+        }
+        $rows.Add([pscustomobject]@{
+                Scope             = $Scope
+                UserName          = $(if ($User) { [string]$User.UserName } else { '' })
+                UserSid           = $(if ($User) { [string]$User.UserSid } else { '' })
+                FolderPath        = $FolderPath
+                FileName          = $f.Name
+                TargetPath        = $target
+                CreationTime_UTC  = (ConvertTo-IRUtcString -DateTime $f.CreationTimeUtc -AssumeKind Utc)
+                LastWriteTime_UTC = (ConvertTo-IRUtcString -DateTime $f.LastWriteTimeUtc -AssumeKind Utc)
+                ObservedTime_UTC  = (Get-IRUtcNow)
+                ErrorReason       = (Join-IRErrorReason -Entries $entries)
+            })
+    }
+    return [pscustomobject]@{ Rows = $rows.ToArray(); Error = '' }
+}
+
+# 목적: 기본 경로 + User Shell Folders 값 경로를 중복 없이(대소문자 무시) 돌려준다.
+# 입력: 기본 경로, 레지스트리 조회 결과(Get-IRRegistryValue), 프로필 경로. 출력: 경로 배열.
+function Get-EAStartupFolderPath {
+    param([string]$DefaultPath, $RegistryResult, [string]$ProfilePath)
+    $paths = New-Object System.Collections.Generic.List[string]
+    $paths.Add($DefaultPath.TrimEnd('\'))
+    if ($RegistryResult -and $RegistryResult.KeyFound) {
+        foreach ($v in $RegistryResult.Values) {
+            if ($v.ErrorCode -or -not $v.Data) { continue }
+            $p = (Expand-EAShellFolderPath -RawPath $v.Data -ProfilePath $ProfilePath).TrimEnd('\')
+            if (-not ($paths | Where-Object { $_ -ieq $p })) { $paths.Add($p) }
+        }
+    }
+    return $paths.ToArray()
+}
+
+<#
+.SYNOPSIS
+    시작 폴더의 파일을 startup_folders.csv로 저장한다.
+.DESCRIPTION
+    AllUsers: %ProgramData%\...\StartUp + HKLM User Shell Folders 'Common Startup'.
+    User    : <프로필>\AppData\Roaming\...\Startup + HKU\<SID> User Shell Folders 'Startup'
+              (환경 변수는 그 사용자 프로필 기준으로 펼침). 같은 경로는 한 번만.
+    하이브 미로드 사용자(고아 프로필 포함)는 기본 경로만 보고 PARTIAL(리디렉션 확인 불가).
+    필수: FolderPath, FileName. TargetPath는 .lnk만(읽기 전용).
+.PARAMETER UserInfo
+    Invoke-IRModule이 만든 사용자 정보 {Users, UserError}.
+.OUTPUTS
+    없음(collection_log 기록).
+#>
+function Invoke-EAStartupFolderCollection {
+    param([pscustomobject]$UserInfo)
+    $cols = @('Scope', 'UserName', 'UserSid', 'FolderPath', 'FileName', 'TargetPath', 'CreationTime_UTC', 'LastWriteTime_UTC')
+    $rel = '20_event_autorun\autorun\startup_folders.csv'
+    $scope = Get-EAHiveScope -UserInfo $UserInfo
+    $users = @($UserInfo.Users)
+    Invoke-IRCollectionItem -ItemId 'FR-04' -ItemName 'startup_folders' -Source 'Startup folders + User Shell Folders' `
+        -FailureCsv @{ RelativePath = $rel; Columns = $cols } -ScriptBlock {
+        $shell = New-Object -ComObject 'WScript.Shell'
+        $rows = New-Object System.Collections.Generic.List[object]
+        $folderErrors = New-Object System.Collections.Generic.List[string]
+        $usf = 'Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+        $startupTail = 'Microsoft\Windows\Start Menu\Programs\Startup'
+
+        # AllUsers
+        $reg = Get-IRRegistryValue -Hive LocalMachine -SubKey "SOFTWARE\$usf" -ValueName 'Common Startup'
+        if ($reg.ErrorCode) { $folderErrors.Add(('{0} ({1})' -f $reg.KeyPath, $reg.ErrorCode)) }
+        $default = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\StartUp'
+        foreach ($p in (Get-EAStartupFolderPath -DefaultPath $default -RegistryResult $reg -ProfilePath '')) {
+            $r = Get-EAStartupFolderSet -Scope 'AllUsers' -User $null -FolderPath $p -Shell $shell
+            foreach ($x in $r.Rows) { $rows.Add($x) }
+            if ($r.Error) { $folderErrors.Add($r.Error) }
+        }
+
+        # User: 하이브가 로드된 사용자는 리디렉션 값까지, 그 밖의 사용자는 기본 경로만
+        foreach ($u in $users) {
+            $default = Join-Path $u.ProfilePath ('AppData\Roaming\' + $startupTail)
+            $reg = $null
+            if ($u.HiveLoaded -and $u.UserSid) {
+                $reg = Get-IRRegistryValue -Hive Users -SubKey ('{0}\Software\{1}' -f $u.UserSid, $usf) -ValueName 'Startup'
+                if ($reg.ErrorCode) { $folderErrors.Add(('{0} ({1})' -f $reg.KeyPath, $reg.ErrorCode)) }
+            }
+            foreach ($p in (Get-EAStartupFolderPath -DefaultPath $default -RegistryResult $reg -ProfilePath $u.ProfilePath)) {
+                $r = Get-EAStartupFolderSet -Scope 'User' -User $u -FolderPath $p -Shell $shell
+                foreach ($x in $r.Rows) { $rows.Add($x) }
+                if ($r.Error) { $folderErrors.Add($r.Error) }
+            }
+        }
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+
+        $notes = New-Object System.Collections.Generic.List[string]
+        foreach ($n in $scope.Notes) { $notes.Add($n) }
+        if ($folderErrors.Count -gt 0) { $notes.Add('Not readable: ' + ($folderErrors -join ', ')) }
+        $status = Resolve-IRItemStatus -Rows $rows.ToArray() -RequiredColumns @('FolderPath', 'FileName') -PartialItem:($notes.Count -gt 0)
+        $csv = Export-IRCsv -RelativePath $rel -Columns $cols -Rows $rows.ToArray() -Status $status
+        @{ Status = $status; RecordCount = $csv.RecordCount; Reason = ($notes -join ' / '); OutputFile = $rel }
+    }
+}
+
+#endregion
+
 <#
 .SYNOPSIS
     20번 모듈 진입 함수. FR-04 이벤트 및 자동 실행 항목을 순서대로 수집한다.
@@ -479,4 +641,5 @@ function Invoke-IRModule {
     Invoke-EAServiceCollection
     Invoke-EAScheduledTaskCollection
     Invoke-EARunKeyCollection -UserInfo $userInfo
+    Invoke-EAStartupFolderCollection -UserInfo $userInfo
 }

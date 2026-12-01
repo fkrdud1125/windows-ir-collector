@@ -67,3 +67,29 @@ if (-not (Test-Path $runOnceEx)) { New-Item -Path $runOnceEx -Force | Out-Null }
 New-ItemProperty -Path $runOnceEx -Name 'IRTestEx' -PropertyType String -Value 'C:\ProgramData\IRTest\ex.exe' -Force | Out-Null
 New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'IRTestUserRun' -PropertyType ExpandString -Value '%APPDATA%\IRTest\u.exe' -Force | Out-Null
 #endregion
+
+#region startup_folders
+# AllUsers 시작 폴더: 바로가기 IRTestAll.lnk → C:\ProgramData\IRTest\all.exe
+# 현재 사용자 시작 폴더: 숨김 파일 irtest_hidden.bat
+# 현재 사용자 Startup 리디렉션: User Shell Folders\Startup → C:\ProgramData\IRTest\UserStartup (안에 irtest_redirect.bat)
+#   원래 값은 C:\ProgramData\IRTest\orig_startup.txt에 저장하고 Remove.ps1이 되돌린다.
+# 확인(startup_folders.csv):
+#   AllUsers / ...\ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp / IRTestAll.lnk / TargetPath=C:\ProgramData\IRTest\all.exe
+#   User / <이 계정> / <프로필>\AppData\Roaming\...\Startup / irtest_hidden.bat (숨김 파일도 수집)
+#   User / <이 계정> / C:\ProgramData\IRTest\UserStartup / irtest_redirect.bat (리디렉션 경로도 수집)
+$irDir = 'C:\ProgramData\IRTest'
+New-Item -ItemType Directory -Path "$irDir\UserStartup" -Force | Out-Null
+$wsh = New-Object -ComObject 'WScript.Shell'
+$lnk = $wsh.CreateShortcut((Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\StartUp\IRTestAll.lnk'))
+$lnk.TargetPath = "$irDir\all.exe"
+$lnk.Save()
+$hidden = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup\irtest_hidden.bat'
+Set-Content -LiteralPath $hidden -Value '@echo IR-TEST' -Encoding ASCII
+(Get-Item -LiteralPath $hidden -Force).Attributes = 'Hidden'
+Set-Content -LiteralPath "$irDir\UserStartup\irtest_redirect.bat" -Value '@echo IR-TEST-REDIRECT' -Encoding ASCII
+$usfKey = Get-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+if (-not (Test-Path "$irDir\orig_startup.txt")) {
+    Set-Content -LiteralPath "$irDir\orig_startup.txt" -Value ($usfKey.GetValue('Startup', '', 'DoNotExpandEnvironmentNames')) -Encoding UTF8
+}
+Set-ItemProperty -Path $usfKey.PSPath -Name 'Startup' -Value "$irDir\UserStartup" -Type ExpandString
+#endregion
