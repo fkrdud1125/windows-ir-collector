@@ -100,3 +100,12 @@ if (Test-Path $origFile) {
     Remove-Item -LiteralPath $origFile -ErrorAction SilentlyContinue
 }
 #endregion
+
+#region hosts
+# '# IR-TEST' 표시가 있는 줄만 지운다(나머지 줄은 그대로)
+$hostsPath = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
+$lines = Get-Content -LiteralPath $hostsPath
+if ($lines -match '# IR-TEST') {
+    Set-Content -LiteralPath $hostsPath -Value ($lines | Where-Object { $_ -notmatch '# IR-TEST' }) -Encoding ASCII
+}
+#endregion

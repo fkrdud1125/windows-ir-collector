@@ -1025,6 +1025,41 @@ function Invoke-EAProxyCollection {
 
 #endregion
 
+#region autorun - hosts
+
+<#
+.SYNOPSIS
+    hosts 파일 원본을 autorun\hosts로 복사한다.
+.DESCRIPTION
+    실제 경로는 HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\DataBasePath(공격자가 바꿀 수 있음)를 펼쳐서 정한다.
+    값을 읽지 못하면 %SystemRoot%\System32\drivers\etc. Source에 실제 원본 경로를 남긴다.
+    파일 없음: ABSENT. 복사 실패: FAILED. 성공: SUCCESS, RecordCount=1, acquisition(FileCopy 또는 RawCopy).
+.OUTPUTS
+    없음(collection_log 기록).
+#>
+function Invoke-EAHostsCollection {
+    $rel = '20_event_autorun\autorun\hosts'
+    $reg = Get-IRRegistryValue -Hive LocalMachine -SubKey 'SYSTEM\CurrentControlSet\Services\Tcpip\Parameters' -ValueName 'DataBasePath'
+    $dir = ''
+    $v = @($reg.Values | Where-Object { -not $_.ErrorCode -and $_.Data }) | Select-Object -First 1
+    if ($v) { $dir = [Environment]::ExpandEnvironmentVariables($v.Data) }
+    if (-not $dir) { $dir = Join-Path $env:SystemRoot 'System32\drivers\etc' }
+    $source = Join-Path $dir 'hosts'
+
+    Invoke-IRCollectionItem -ItemId 'FR-04' -ItemName 'hosts' -Source $source -ScriptBlock {
+        if (-not [IO.File]::Exists($source)) {
+            return @{ Status = 'ABSENT'; RecordCount = 0; Reason = ('TargetAbsent: hosts file not found: ' + $source); OutputFile = '' }
+        }
+        $copy = Copy-IRFile -SourcePath $source -RelativeDestination $rel -ItemId 'FR-04'
+        if ($copy.Success) {
+            return @{ Status = 'SUCCESS'; RecordCount = 1; Reason = ''; OutputFile = $rel }
+        }
+        return @{ Status = 'FAILED'; RecordCount = 0; Reason = ('{0}: {1}' -f $copy.ErrorCode, $copy.Message); OutputFile = '' }
+    }
+}
+
+#endregion
+
 <#
 .SYNOPSIS
     20번 모듈 진입 함수. FR-04 이벤트 및 자동 실행 항목을 순서대로 수집한다.
@@ -1056,4 +1091,5 @@ function Invoke-IRModule {
     Invoke-EAIfeoCollection
     Invoke-EADefenderExclusionCollection
     Invoke-EAProxyCollection -UserInfo $userInfo
+    Invoke-EAHostsCollection
 }

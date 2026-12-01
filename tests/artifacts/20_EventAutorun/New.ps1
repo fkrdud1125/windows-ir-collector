@@ -196,3 +196,13 @@ Set-ItemProperty -Path $inetPath -Name 'ProxyEnable' -Value 1 -Type DWord
 Set-ItemProperty -Path $inetPath -Name 'ProxyServer' -Value '127.0.0.1:8080' -Type String
 Set-ItemProperty -Path $inetPath -Name 'ProxyOverride' -Value '<local>;*.irtest' -Type String
 #endregion
+
+#region hosts
+# hosts 끝에 시험용 줄 1개 추가(표시 문자열 # IR-TEST). Remove.ps1이 이 표시가 있는 줄만 지운다.
+# 확인: <결과루트>\20_event_autorun\autorun\hosts 에 "203.0.113.10 irtest.example # IR-TEST" 줄이 있어야 하고,
+#       collection_log hosts 행 Source=C:\Windows\System32\drivers\etc\hosts, acquisition Method=FileCopy
+$hostsPath = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
+if (-not (Select-String -LiteralPath $hostsPath -Pattern '# IR-TEST' -SimpleMatch -Quiet)) {
+    Add-Content -LiteralPath $hostsPath -Value '203.0.113.10 irtest.example # IR-TEST' -Encoding ASCII
+}
+#endregion
