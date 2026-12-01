@@ -48,7 +48,7 @@ function Format-PrecheckSize {
     -OutputPath로 받은 저장 위치.
 .OUTPUTS
     {CanContinue, SkipMemory, Results}.
-    CanContinue=$false: 중단 조건(관리자 권한 없음, 저장 경로 없음·쓰기 불가)에 해당.
+    CanContinue=$false: 중단 조건(관리자 권한 없음, 32비트 PowerShell, 저장 경로 없음·쓰기 불가)에 해당.
     SkipMemory=$true: 가용 공간이 물리 메모리보다 작거나 확인할 수 없음(메모리 수집만 건너뜀).
     Results: [{Check, Source, Passed, Action, Detail, StartTime_UTC, EndTime_UTC}]
       Action: None(통과), Stop(중단), Warn(경고 후 진행), SkipMemory(메모리 수집만 건너뜀).
@@ -91,11 +91,12 @@ function Test-IRPrerequisite {
         $results.Add((ConvertTo-PrecheckResult -Check 'os_build' -Source $cvSource -Passed $false -Action 'Warn' -Detail ('OS 빌드 확인 실패: ' + $_.Exception.Message) -Start $start))
     }
 
-    # 3. PowerShell 64비트 프로세스(32비트면 System32 경로가 SysWOW64로 바뀌어 일부 항목이 잘못 수집될 수 있음)
+    # 3. PowerShell 64비트 프로세스: 32비트면 System32 경로가 SysWOW64로 바뀌어 잘못된 자료를 정상인 것처럼 수집하게 되므로 중단한다.
     $start = Get-PrecheckUtcNow
     $is64Process = [Environment]::Is64BitProcess
-    $detail = if ($is64Process) { '64-bit PowerShell' } else { '32비트 PowerShell에서 실행 중입니다. 64비트 PowerShell로 실행하세요(파일 시스템 리디렉션).' }
-    $results.Add((ConvertTo-PrecheckResult -Check 'powershell_x64' -Source 'Environment.Is64BitProcess' -Passed $is64Process -Action 'Warn' -Detail $detail -Start $start))
+    $ps64 = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $detail = if ($is64Process) { '64-bit PowerShell' } else { "32비트 PowerShell에서 실행 중입니다(System32 경로가 SysWOW64로 바뀜). 64비트 PowerShell로 다시 실행하세요: $ps64" }
+    $results.Add((ConvertTo-PrecheckResult -Check 'powershell_x64' -Source 'Environment.Is64BitProcess' -Passed $is64Process -Action 'Stop' -Detail $detail -Start $start))
 
     # 4. 저장 경로: 전체 경로, 존재, 쓰기 가능
     $start = Get-PrecheckUtcNow
@@ -172,8 +173,13 @@ function Test-IRPrerequisite {
 .SYNOPSIS
     점검 결과를 collection_log에 TR-02 행으로 남긴다(결과 루트와 로그를 만든 뒤 호출).
 .DESCRIPTION
-    ItemName: precheck_<점검 이름>. Status: 통과 SUCCESS, OS 빌드 미지원 UNSUPPORTED, 그 밖의 미통과 FAILED.
-    Reason: 통과하면 빈 값, 아니면 '<조치>: <상세>' (조치: STOP, WARNING, SKIP MEMORY).
+    ItemName: precheck_<점검 이름>.
+    Status·Reason:
+      통과                          SUCCESS,     Reason 빈 값
+      경고(Warn, SkipMemory)        SUCCESS,     'WARNING: ...' 또는 'SKIP MEMORY: ...' (점검은 정상 종료, 수집 계속)
+      OS 빌드 미지원                UNSUPPORTED, 'WARNING: ...'
+      중단(Stop)                    FAILED,      'STOP: ...'
+    80번 summary는 Reason 접두사로 경고·중단을 골라 맨 위에 표시한다.
 .PARAMETER Precheck
     Test-IRPrerequisite 결과.
 .OUTPUTS
@@ -189,7 +195,9 @@ function Write-IRPrecheckLog {
     foreach ($r in $Precheck.Results) {
         if ($r.Passed) { $status = 'SUCCESS'; $reason = '' }
         else {
-            $status = if ($r.Check -eq 'os_build') { 'UNSUPPORTED' } else { 'FAILED' }
+            if ($r.Action -eq 'Stop') { $status = 'FAILED' }
+            elseif ($r.Check -eq 'os_build') { $status = 'UNSUPPORTED' }
+            else { $status = 'SUCCESS' }
             $reason = '{0}: {1}' -f $label[$r.Action], $r.Detail
         }
         Write-IRCollectionLog -ItemId 'TR-02' -ItemName ('precheck_' + $r.Check) -Source $r.Source `
