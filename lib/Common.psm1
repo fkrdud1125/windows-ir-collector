@@ -724,7 +724,14 @@ function Copy-IRFileRaw {
         return [pscustomobject]@{ Success = $false; ErrorCode = $r.ErrorCode; Message = $r.Message }
     }
     if ($r.ExitCode -ne 0 -or -not [IO.File]::Exists((ConvertTo-IRLongPath -Path $Destination))) {
-        $msg = 'RawCopy 실패: exit={0} {1}' -f $r.ExitCode, ([string]$r.StdErr).Trim()
+        $out = (([string]$r.StdErr).Trim() + ' ' + ([string]$r.StdOut).Trim()).Trim()
+        if ($r.ExitCode -eq 0 -and -not $out) {
+            # RawCopy는 관리자 권한이 없거나 원시 볼륨을 열지 못해도 아무것도 출력하지 않고 exit=0으로 끝난다.
+            $msg = '결과 파일이 만들어지지 않음(exit=0, 출력 없음 — 관리자 권한·원시 볼륨 접근 실패 가능)'
+        }
+        else {
+            $msg = 'RawCopy 실패: exit={0} {1}' -f $r.ExitCode, $out
+        }
         return [pscustomobject]@{ Success = $false; ErrorCode = 'QueryFailed'; Message = $msg }
     }
     return [pscustomobject]@{ Success = $true; ErrorCode = ''; Message = '' }
@@ -897,7 +904,7 @@ function Get-IRHivePrefix {
 .PARAMETER View
     Registry64(기본) 또는 Registry32. 32비트 경로는 WOW6432Node를 직접 지정하는 방식을 권장.
 .PARAMETER ValueName
-    읽을 값 이름. 생략하면 모든 값.
+    읽을 값 이름. 생략하거나 $null·빈 값이면 모든 값(이름 없는 기본값만 따로 읽을 수는 없음, 전체 읽기에 포함됨).
 .OUTPUTS
     {KeyFound, ErrorCode, Message, KeyPath('HKLM\...' 형식), Values=@({Name, Kind, Data, ErrorCode})}.
     Data는 ConvertTo-IRRegistryString 결과(환경 변수 펼치지 않음). 값 이름이 기본값이면 Name은 빈 문자열.
@@ -923,12 +930,14 @@ function Get-IRRegistryValue {
         if ($null -eq $key) { return $result }
         $result.KeyFound = $true
 
-        $names = if ($PSBoundParameters.ContainsKey('ValueName')) { @($ValueName) } else { @($key.GetValueNames()) }
+        # ValueName이 $null·빈 값이면 값 전체를 읽는다(감싸는 함수가 -ValueName $null을 넘겨도 같은 동작).
+        $selectOne = -not [string]::IsNullOrEmpty($ValueName)
+        $names = if ($selectOne) { @($ValueName) } else { @($key.GetValueNames()) }
         $values = New-Object System.Collections.Generic.List[object]
         foreach ($n in $names) {
             try {
                 $raw = $key.GetValue($n, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-                if ($null -eq $raw -and $PSBoundParameters.ContainsKey('ValueName')) { continue }
+                if ($null -eq $raw -and $selectOne) { continue }
                 $kind = $key.GetValueKind($n)
                 $values.Add([pscustomobject]@{ Name = $n; Kind = [string]$kind; Data = (ConvertTo-IRRegistryString -Value $raw -Kind $kind); ErrorCode = '' })
             }
@@ -1146,8 +1155,10 @@ function Invoke-IRCollectionItem {
         $code = Get-IRErrorCode -ErrorRecord $_
         $reason = '{0}: {1}' -f $code, $_.Exception.Message
         if ($FailureCsv) {
+            # 상태 표시 행에는 항목 단위 코드만 쓸 수 있다(NotFound·SidNotResolved·Restricted는 칸 단위 코드).
+            $itemCode = if ($script:ItemErrorCodes -contains $code) { $code } else { 'QueryFailed' }
             try {
-                $csv = Export-IRCsv -RelativePath $FailureCsv.RelativePath -Columns $FailureCsv.Columns -Status 'FAILED' -ErrorReason $code
+                $csv = Export-IRCsv -RelativePath $FailureCsv.RelativePath -Columns $FailureCsv.Columns -Status 'FAILED' -ErrorReason $itemCode
                 if ($csv.RecordCount -ge 0) { $outputFile = $FailureCsv.RelativePath }
             }
             catch { $reason += (' / 상태 표시 CSV 저장 실패: ' + $_.Exception.Message) }
