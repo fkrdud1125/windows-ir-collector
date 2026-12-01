@@ -406,7 +406,7 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sethc.exe","sethc.exe","Debugger","C:\Windows\System32\cmd.exe","2026-12-01T02:40:09.000Z",""
 ```
 
-- `KeyPath`: 64비트 경로와 `Wow6432Node` 경로를 구분하기 위해 전체 키 경로 기록
+- `KeyPath`: 전체 키 경로 기록. IFEO는 공유 키(Windows 7 이후)라 64비트 경로만 기록, SilentProcessExit는 64비트·`WOW6432Node` 두 경로 모두 기록
 
 **defender_exclusions.csv** — 필수: ExclusionType, Value
 
