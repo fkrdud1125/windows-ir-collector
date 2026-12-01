@@ -58,3 +58,11 @@ if (Test-Path 'C:\ProgramData\IRTest\created_defaultpassword.txt') {
 }
 Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name 'IRTestUserValue' -ErrorAction SilentlyContinue
 #endregion
+
+#region wmi_subscriptions
+# Binding → Consumer → Filter 순서로 삭제
+$ns = 'root\subscription'
+Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding | Where-Object { $_.Filter.Name -eq 'IRTestFilter' } | Remove-CimInstance
+Get-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer -Filter "Name='IRTestConsumer'" | Remove-CimInstance
+Get-CimInstance -Namespace $ns -ClassName __EventFilter -Filter "Name='IRTestFilter'" | Remove-CimInstance
+#endregion

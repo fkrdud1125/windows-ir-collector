@@ -661,6 +661,105 @@ function Invoke-EAWinlogonCollection {
 
 #endregion
 
+#region autorun - wmi_subscriptions
+
+# 목적: CIM 인스턴스에서 속성 값을 안전하게 꺼낸다(StrictMode 대응, 없으면 빈 문자열).
+# 입력: 객체, 속성 이름. 출력: 문자열.
+function Get-EAPropertyText {
+    param($InputObject, [string]$Name)
+    if ($null -eq $InputObject) { return '' }
+    $p = $InputObject.PSObject.Properties[$Name]
+    if ($p -and $null -ne $p.Value) { return [string]$p.Value }
+    return ''
+}
+
+# 목적: Consumer 종류별로 실행 내용을 고른다.
+#       CommandLine: CommandLineTemplate, ActiveScript: ScriptText(없으면 ScriptFileName), LogFile: FileName, 그 밖: 빈 칸.
+# 입력: Consumer CIM 인스턴스. 출력: 문자열.
+function Get-EAConsumerCommand {
+    param($Consumer)
+    switch ($Consumer.CimClass.CimClassName) {
+        'CommandLineEventConsumer' { return (Get-EAPropertyText -InputObject $Consumer -Name 'CommandLineTemplate') }
+        'ActiveScriptEventConsumer' {
+            $text = Get-EAPropertyText -InputObject $Consumer -Name 'ScriptText'
+            if ($text) { return $text }
+            return (Get-EAPropertyText -InputObject $Consumer -Name 'ScriptFileName')
+        }
+        'LogFileEventConsumer' { return (Get-EAPropertyText -InputObject $Consumer -Name 'FileName') }
+        default { return '' }
+    }
+}
+
+<#
+.SYNOPSIS
+    WMI 영구 구독(root\subscription)을 wmi_subscriptions.csv로 저장한다(읽기 전용).
+.DESCRIPTION
+    __EventFilter, __EventConsumer(모든 하위 클래스), __FilterToConsumerBinding을 각각 조회한다.
+    필수: ObjectType. 세 클래스 중 일부만 실패하면 PARTIAL, 모두 실패하면 FAILED(상태 표시 행).
+.OUTPUTS
+    없음(collection_log 기록).
+#>
+function Invoke-EAWmiSubscriptionCollection {
+    $cols = @('ObjectType', 'Name', 'ConsumerType', 'Query', 'Command', 'Filter', 'Consumer')
+    $rel = '20_event_autorun\autorun\wmi_subscriptions.csv'
+    Invoke-IRCollectionItem -ItemId 'FR-04' -ItemName 'wmi_subscriptions' -Source 'root\subscription' `
+        -FailureCsv @{ RelativePath = $rel; Columns = $cols } -ScriptBlock {
+        $rows = New-Object System.Collections.Generic.List[object]
+        $failures = New-Object System.Collections.Generic.List[string]
+        $codes = New-Object System.Collections.Generic.List[string]
+        $classes = @(
+            @{ Class = '__EventFilter'; Type = 'Filter' },
+            @{ Class = '__EventConsumer'; Type = 'Consumer' },
+            @{ Class = '__FilterToConsumerBinding'; Type = 'Binding' }
+        )
+        foreach ($c in $classes) {
+            try {
+                $items = @(Get-CimInstance -Namespace 'root\subscription' -ClassName $c.Class -ErrorAction Stop)
+            }
+            catch {
+                $code = Get-IRErrorCode -ErrorRecord $_
+                $codes.Add($code)
+                $failures.Add(('{0} ({1}: {2})' -f $c.Class, $code, $_.Exception.Message))
+                continue
+            }
+            foreach ($i in $items) {
+                $row = [ordered]@{ ObjectType = $c.Type; Name = ''; ConsumerType = ''; Query = ''; Command = ''; Filter = ''; Consumer = ''
+                    ObservedTime_UTC = (Get-IRUtcNow); ErrorReason = '' }
+                switch ($c.Type) {
+                    'Filter' {
+                        $row.Name = Get-EAPropertyText -InputObject $i -Name 'Name'
+                        $row.Query = Get-EAPropertyText -InputObject $i -Name 'Query'
+                    }
+                    'Consumer' {
+                        $row.Name = Get-EAPropertyText -InputObject $i -Name 'Name'
+                        $row.ConsumerType = [string]$i.CimClass.CimClassName
+                        $row.Command = Get-EAConsumerCommand -Consumer $i
+                    }
+                    'Binding' {
+                        $fp = $i.PSObject.Properties['Filter']; $cp = $i.PSObject.Properties['Consumer']
+                        $row.Filter = if ($fp) { Get-EAPropertyText -InputObject $fp.Value -Name 'Name' } else { '' }
+                        $row.Consumer = if ($cp) { Get-EAPropertyText -InputObject $cp.Value -Name 'Name' } else { '' }
+                    }
+                }
+                $rows.Add([pscustomobject]$row)
+            }
+        }
+
+        if ($failures.Count -eq $classes.Count) {
+            $code = if ($codes.Contains('AccessDenied')) { 'AccessDenied' } else { 'QueryFailed' }
+            $csv = Export-IRCsv -RelativePath $rel -Columns $cols -Status 'FAILED' -ErrorReason $code
+            return @{ Status = 'FAILED'; RecordCount = 0; Reason = ('{0}: {1}' -f $code, ($failures -join '; ')); OutputFile = $rel }
+        }
+        $partial = $failures.Count -gt 0
+        $status = Resolve-IRItemStatus -Rows $rows.ToArray() -RequiredColumns @('ObjectType') -PartialItem:$partial
+        $csv = Export-IRCsv -RelativePath $rel -Columns $cols -Rows $rows.ToArray() -Status $status
+        $reason = if ($partial) { 'Query failed: ' + ($failures -join '; ') } else { '' }
+        @{ Status = $status; RecordCount = $csv.RecordCount; Reason = $reason; OutputFile = $rel }
+    }
+}
+
+#endregion
+
 <#
 .SYNOPSIS
     20번 모듈 진입 함수. FR-04 이벤트 및 자동 실행 항목을 순서대로 수집한다.
@@ -688,4 +787,5 @@ function Invoke-IRModule {
     Invoke-EARunKeyCollection -UserInfo $userInfo
     Invoke-EAStartupFolderCollection -UserInfo $userInfo
     Invoke-EAWinlogonCollection -UserInfo $userInfo
+    Invoke-EAWmiSubscriptionCollection
 }

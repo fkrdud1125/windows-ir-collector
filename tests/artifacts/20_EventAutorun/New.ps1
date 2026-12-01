@@ -112,3 +112,29 @@ $wlUser = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
 if (-not (Test-Path $wlUser)) { New-Item -Path $wlUser -Force | Out-Null }
 New-ItemProperty -Path $wlUser -Name 'IRTestUserValue' -PropertyType String -Value 'IR-TEST-USER' -Force | Out-Null
 #endregion
+
+#region wmi_subscriptions
+# Filter + CommandLineEventConsumer + Binding (실행 파일은 없는 경로라 실제로 실행되지 않는다)
+# 확인(wmi_subscriptions.csv):
+#   Filter   / IRTestFilter   / Query=SELECT * FROM __InstanceModificationEvent WITHIN 3600 WHERE TargetInstance ISA 'Win32_LocalTime' AND TargetInstance.Hour = 3
+#   Consumer / IRTestConsumer / ConsumerType=CommandLineEventConsumer / Command=C:\ProgramData\IRTest\wmi.exe -x
+#   Binding  / Filter=IRTestFilter / Consumer=IRTestConsumer
+$ns = 'root\subscription'
+$wmiFilter = Get-CimInstance -Namespace $ns -ClassName __EventFilter -Filter "Name='IRTestFilter'"
+if (-not $wmiFilter) {
+    $wmiFilter = New-CimInstance -Namespace $ns -ClassName __EventFilter -Property @{
+        Name = 'IRTestFilter'; EventNamespace = 'root\cimv2'; QueryLanguage = 'WQL'
+        Query = "SELECT * FROM __InstanceModificationEvent WITHIN 3600 WHERE TargetInstance ISA 'Win32_LocalTime' AND TargetInstance.Hour = 3"
+    }
+}
+$wmiConsumer = Get-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer -Filter "Name='IRTestConsumer'"
+if (-not $wmiConsumer) {
+    $wmiConsumer = New-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer -Property @{
+        Name = 'IRTestConsumer'; CommandLineTemplate = 'C:\ProgramData\IRTest\wmi.exe -x'
+    }
+}
+$hasBinding = Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding | Where-Object { $_.Filter.Name -eq 'IRTestFilter' }
+if (-not $hasBinding) {
+    New-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding -Property @{ Filter = [ref]$wmiFilter; Consumer = [ref]$wmiConsumer } | Out-Null
+}
+#endregion
