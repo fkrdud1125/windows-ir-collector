@@ -29,15 +29,16 @@ function Get-IRPhysicalMemorySize {
 }
 
 # 목적: 메모리 이미지 저장 볼륨의 파일시스템(FAT32 4GB 제한)과 가용 공간을 점검한다.
-# 입력: 저장 폴더 전체 경로, 물리 메모리 크기(바이트). 출력: {CanWrite, Reason}.
+#       raw 이미지는 주소 공간의 빈 구간까지 포함해 RAM보다 크므로 필요 공간은 RAM + 여유분으로 잡는다.
+# 입력: 저장 폴더 전체 경로, 필요 공간(바이트, 0 이하면 점검 생략). 출력: {CanWrite, Reason}.
 function Test-IRMemoryOutputVolume {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$OutputDir,
-        [Parameter(Mandatory = $true)][long]$PhysicalMemoryBytes
+        [Parameter(Mandatory = $true)][long]$RequiredBytes
     )
     $result = [pscustomobject]@{ CanWrite = $true; Reason = '' }
-    if ($PhysicalMemoryBytes -le 0) { return $result }
+    if ($RequiredBytes -le 0) { return $result }
 
     try {
         $root = [IO.Path]::GetPathRoot($OutputDir)
@@ -48,14 +49,14 @@ function Test-IRMemoryOutputVolume {
         $fs = [string]$drive.DriveFormat
         $free = [long]$drive.AvailableFreeSpace
 
-        if ($fs -ieq 'FAT32' -and $PhysicalMemoryBytes -ge [long]4GB) {
+        if ($fs -ieq 'FAT32' -and $RequiredBytes -ge [long]4GB) {
             $result.CanWrite = $false
-            $result.Reason = ('FAT32 파일시스템은 4GB 이상 메모리 이미지를 저장할 수 없습니다 (물리 메모리 {0:N1} GB, exFAT 또는 NTFS 필요).' -f ($PhysicalMemoryBytes / 1GB))
+            $result.Reason = ('FAT32 파일시스템은 4GB 이상 메모리 이미지를 저장할 수 없습니다 (필요 {0:N1} GB, exFAT 또는 NTFS 필요).' -f ($RequiredBytes / 1GB))
             return $result
         }
-        if ($free -lt $PhysicalMemoryBytes) {
+        if ($free -lt $RequiredBytes) {
             $result.CanWrite = $false
-            $result.Reason = ('저장 볼륨 가용 공간이 물리 메모리 크기보다 작습니다 (가용 {0:N1} GB / 물리 메모리 {1:N1} GB).' -f ($free / 1GB), ($PhysicalMemoryBytes / 1GB))
+            $result.Reason = ('저장 볼륨 가용 공간이 부족합니다 (가용 {0:N1} GB / 필요 {1:N1} GB = 물리 메모리 + 여유분).' -f ($free / 1GB), ($RequiredBytes / 1GB))
             return $result
         }
     }
@@ -152,6 +153,7 @@ function Invoke-IRMemory {
         $imageRelPath = '30_memory\memory.raw'
         $metaRelPath = '30_memory\memory_meta.json'
         $minImageRatio = 0.9
+        $spaceMarginBytes = [long]2GB   # raw 이미지 = RAM + 장치 예약 구간(시험: RAM 4.0GB → 5GiB)
         $startTime = Get-IRUtcNow
 
         $memDir = New-IROutputDirectory -RelativePath '30_memory'
@@ -200,7 +202,8 @@ function Invoke-IRMemory {
         }
 
         # 3) 저장 볼륨 파일시스템(FAT32 4GB 제한) 및 가용 공간 점검
-        $volCheck = Test-IRMemoryOutputVolume -OutputDir $memDir -PhysicalMemoryBytes $ramBytes
+        $requiredBytes = if ($ramBytes -gt 0) { $ramBytes + $spaceMarginBytes } else { [long]0 }
+        $volCheck = Test-IRMemoryOutputVolume -OutputDir $memDir -RequiredBytes $requiredBytes
         if (-not $volCheck.CanWrite) {
             $endTime = Get-IRUtcNow
             $volMeta = ConvertTo-IRMemoryMeta -Tool $toolName -ToolVersion $toolVersion -ImageFormat $imageFormat `
