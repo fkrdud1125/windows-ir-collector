@@ -898,6 +898,133 @@ function Invoke-EADefenderExclusionCollection {
 
 #endregion
 
+#region autorun - proxy
+
+# 목적: WinHttpSettings 바이너리(16진수 문자열)를 해석한다.
+#       구조: DWORD 크기, DWORD 카운터, DWORD 플래그(2=프록시 사용), DWORD 길이+프록시 문자열, DWORD 길이+예외 목록.
+# 입력: 16진수 문자열. 출력: {ProxyEnable('True'/'False'), ProxyServer, ProxyOverride}. 구조가 맞지 않으면 예외.
+function ConvertFrom-EAWinHttpSetting {
+    param([string]$Hex)
+    if ($Hex.Length % 2 -ne 0) { throw 'WinHttpSettings 길이가 올바르지 않습니다.' }
+    $bytes = New-Object byte[] ($Hex.Length / 2)
+    for ($i = 0; $i -lt $bytes.Length; $i++) { $bytes[$i] = [Convert]::ToByte($Hex.Substring($i * 2, 2), 16) }
+    if ($bytes.Length -lt 16) { throw 'WinHttpSettings가 너무 짧습니다.' }
+    $flags = [BitConverter]::ToUInt32($bytes, 8)
+    $proxyLen = [int][BitConverter]::ToUInt32($bytes, 12)
+    if (16 + $proxyLen + 4 -gt $bytes.Length) { throw 'WinHttpSettings 프록시 길이가 범위를 벗어납니다.' }
+    $proxy = [Text.Encoding]::ASCII.GetString($bytes, 16, $proxyLen)
+    $offset = 16 + $proxyLen
+    $bypassLen = [int][BitConverter]::ToUInt32($bytes, $offset)
+    if ($offset + 4 + $bypassLen -gt $bytes.Length) { throw 'WinHttpSettings 예외 목록 길이가 범위를 벗어납니다.' }
+    $bypass = [Text.Encoding]::ASCII.GetString($bytes, $offset + 4, $bypassLen)
+    return [pscustomobject]@{
+        ProxyEnable   = $(if (($flags -band 2) -ne 0) { 'True' } else { 'False' })
+        ProxyServer   = $proxy
+        ProxyOverride = $bypass
+    }
+}
+
+# 목적: Internet Settings 키 하나를 proxy.csv 행으로 만든다. 값이 없으면 빈 칸(False로 추정하지 않음).
+# 입력: 범위(Machine/User), 하이브, 하위 키 경로, 사용자(또는 $null). 출력: {Row, KeyError}.
+function Get-EAInternetSettingRow {
+    param([string]$Scope, [string]$Hive, [string]$SubKey, $User)
+    $entries = @()
+    if ($User) { $entries += [string]$User.ErrorReason }
+    $row = [ordered]@{
+        Scope = $Scope; UserName = $(if ($User) { [string]$User.UserName } else { '' }); UserSid = $(if ($User) { [string]$User.UserSid } else { '' })
+        ProxyEnable = ''; ProxyServer = ''; ProxyOverride = ''; AutoConfigURL = ''; ObservedTime_UTC = (Get-IRUtcNow); ErrorReason = ''
+    }
+    $r = Get-IRRegistryValue -Hive $Hive -SubKey $SubKey
+    $keyError = ''
+    if ($r.ErrorCode) {
+        $keyError = '{0} ({1})' -f $r.KeyPath, $r.ErrorCode
+        foreach ($c in 'ProxyEnable', 'ProxyServer', 'ProxyOverride', 'AutoConfigURL') { $entries += ('{0}: {1}' -f $r.ErrorCode, $c) }
+    }
+    elseif ($r.KeyFound) {
+        foreach ($v in $r.Values) {
+            if (@('ProxyEnable', 'ProxyServer', 'ProxyOverride', 'AutoConfigURL') -notcontains $v.Name) { continue }
+            if ($v.ErrorCode) { $entries += ('{0}: {1}' -f $v.ErrorCode, $v.Name); continue }
+            if ($v.Name -eq 'ProxyEnable' -and $v.Kind -eq 'DWord') {
+                $row.ProxyEnable = if ($v.Data -eq '0') { 'False' } else { 'True' }
+            }
+            else { $row[$v.Name] = $v.Data }
+        }
+    }
+    $row.ErrorReason = Join-IRErrorReason -Entries $entries
+    return [pscustomobject]@{ Row = [pscustomobject]$row; KeyError = $keyError }
+}
+
+<#
+.SYNOPSIS
+    프록시 설정을 proxy.csv로 저장한다(읽기 전용).
+.DESCRIPTION
+    WinHTTP: HKLM ...\Internet Settings\Connections\WinHttpSettings 바이너리를 직접 해석(netsh 출력은 지역화되어 쓰지 않음).
+             값이 없으면 Scope만 채운 행(나머지 빈 칸).
+    Machine: 정책 ProxySettingsPerUser=0일 때만 HKLM ...\Internet Settings.
+    User   : 로드된 HKU\<SID>\...\Internet Settings. 하이브 미로드 사용자가 있으면 PARTIAL.
+    필수: Scope.
+.PARAMETER UserInfo
+    Invoke-IRModule이 만든 사용자 정보 {Users, UserError}.
+.OUTPUTS
+    없음(collection_log 기록).
+#>
+function Invoke-EAProxyCollection {
+    param([pscustomobject]$UserInfo)
+    $cols = @('Scope', 'UserName', 'UserSid', 'ProxyEnable', 'ProxyServer', 'ProxyOverride', 'AutoConfigURL')
+    $rel = '20_event_autorun\autorun\proxy.csv'
+    $scope = Get-EAHiveScope -UserInfo $UserInfo
+    Invoke-IRCollectionItem -ItemId 'FR-04' -ItemName 'proxy' -Source 'WinHttpSettings, HKLM/HKU Internet Settings' `
+        -FailureCsv @{ RelativePath = $rel; Columns = $cols } -ScriptBlock {
+        $inet = 'Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+        $rows = New-Object System.Collections.Generic.List[object]
+        $keyErrors = New-Object System.Collections.Generic.List[string]
+
+        # WinHTTP
+        $win = [ordered]@{ Scope = 'WinHTTP'; UserName = ''; UserSid = ''; ProxyEnable = ''; ProxyServer = ''; ProxyOverride = ''; AutoConfigURL = ''
+            ObservedTime_UTC = (Get-IRUtcNow); ErrorReason = '' }
+        $w = Get-IRRegistryValue -Hive LocalMachine -SubKey "$inet\Connections" -ValueName 'WinHttpSettings'
+        if ($w.ErrorCode) {
+            $keyErrors.Add(('{0} ({1})' -f $w.KeyPath, $w.ErrorCode))
+            $win.ErrorReason = Join-IRErrorReason -Entries @(('{0}: ProxyEnable' -f $w.ErrorCode), ('{0}: ProxyServer' -f $w.ErrorCode), ('{0}: ProxyOverride' -f $w.ErrorCode))
+        }
+        elseif (@($w.Values).Count -gt 0) {
+            $v = @($w.Values)[0]
+            try {
+                if ($v.ErrorCode) { throw $v.ErrorCode }
+                $parsed = ConvertFrom-EAWinHttpSetting -Hex $v.Data
+                $win.ProxyEnable = $parsed.ProxyEnable; $win.ProxyServer = $parsed.ProxyServer; $win.ProxyOverride = $parsed.ProxyOverride
+            }
+            catch { $win.ErrorReason = 'QueryFailed: ProxyEnable; QueryFailed: ProxyServer; QueryFailed: ProxyOverride' }
+        }
+        $rows.Add([pscustomobject]$win)
+
+        # Machine: 정책 ProxySettingsPerUser=0일 때만
+        $pol = Get-IRRegistryValue -Hive LocalMachine -SubKey 'SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\Internet Settings' -ValueName 'ProxySettingsPerUser'
+        if ($pol.ErrorCode) { $keyErrors.Add(('{0} ({1})' -f $pol.KeyPath, $pol.ErrorCode)) }
+        elseif (@($pol.Values | Where-Object { -not $_.ErrorCode -and $_.Data -eq '0' }).Count -gt 0) {
+            $m = Get-EAInternetSettingRow -Scope 'Machine' -Hive LocalMachine -SubKey "SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings" -User $null
+            $rows.Add($m.Row)
+            if ($m.KeyError) { $keyErrors.Add($m.KeyError) }
+        }
+
+        # User
+        foreach ($u in $scope.Loaded) {
+            $x = Get-EAInternetSettingRow -Scope 'User' -Hive Users -SubKey ('{0}\{1}' -f $u.UserSid, $inet) -User $u
+            $rows.Add($x.Row)
+            if ($x.KeyError) { $keyErrors.Add($x.KeyError) }
+        }
+
+        $notes = New-Object System.Collections.Generic.List[string]
+        foreach ($n in $scope.Notes) { $notes.Add($n) }
+        if ($keyErrors.Count -gt 0) { $notes.Add('Key not readable: ' + ($keyErrors -join ', ')) }
+        $status = Resolve-IRItemStatus -Rows $rows.ToArray() -RequiredColumns @('Scope') -PartialItem:($notes.Count -gt 0)
+        $csv = Export-IRCsv -RelativePath $rel -Columns $cols -Rows $rows.ToArray() -Status $status
+        @{ Status = $status; RecordCount = $csv.RecordCount; Reason = ($notes -join ' / '); OutputFile = $rel }
+    }
+}
+
+#endregion
+
 <#
 .SYNOPSIS
     20번 모듈 진입 함수. FR-04 이벤트 및 자동 실행 항목을 순서대로 수집한다.
@@ -928,4 +1055,5 @@ function Invoke-IRModule {
     Invoke-EAWmiSubscriptionCollection
     Invoke-EAIfeoCollection
     Invoke-EADefenderExclusionCollection
+    Invoke-EAProxyCollection -UserInfo $userInfo
 }

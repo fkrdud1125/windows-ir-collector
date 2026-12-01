@@ -170,3 +170,29 @@ New-ItemProperty -Path "$spe\irtest_dbg.exe" -Name 'MonitorProcess' -PropertyTyp
 # 확인(defender_exclusions.csv): Path / C:\ProgramData\IRTest\excl, Extension / .irtest, Process / irtest_proc.exe
 Add-MpPreference -ExclusionPath 'C:\ProgramData\IRTest\excl' -ExclusionExtension '.irtest' -ExclusionProcess 'irtest_proc.exe'
 #endregion
+
+#region proxy
+# WinHTTP 프록시와 현재 사용자 프록시를 바꾼다. 원래 값은 C:\ProgramData\IRTest\proxy_orig.json에 저장하고 Remove.ps1이 되돌린다.
+# 확인(proxy.csv):
+#   WinHTTP / ProxyEnable=True / ProxyServer=127.0.0.1:8888 / ProxyOverride=<local>
+#   User / <이 계정> / ProxyEnable=True / ProxyServer=127.0.0.1:8080 / ProxyOverride=<local>;*.irtest
+New-Item -ItemType Directory -Path 'C:\ProgramData\IRTest' -Force | Out-Null
+$origFile = 'C:\ProgramData\IRTest\proxy_orig.json'
+if (-not (Test-Path $origFile)) {
+    $conn = Get-Item 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\Connections'
+    $winhttp = $conn.GetValue('WinHttpSettings', $null)
+    $inetKey = Get-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+    $orig = [ordered]@{
+        WinHttpSettings = $(if ($null -ne $winhttp) { [Convert]::ToBase64String([byte[]]$winhttp) } else { $null })
+        ProxyEnable     = $inetKey.GetValue('ProxyEnable', $null)
+        ProxyServer     = $inetKey.GetValue('ProxyServer', $null)
+        ProxyOverride   = $inetKey.GetValue('ProxyOverride', $null)
+    }
+    $orig | ConvertTo-Json | Set-Content -LiteralPath $origFile -Encoding UTF8
+}
+& "$env:SystemRoot\System32\netsh.exe" winhttp set proxy proxy-server="127.0.0.1:8888" bypass-list="<local>" | Out-Null
+$inetPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+Set-ItemProperty -Path $inetPath -Name 'ProxyEnable' -Value 1 -Type DWord
+Set-ItemProperty -Path $inetPath -Name 'ProxyServer' -Value '127.0.0.1:8080' -Type String
+Set-ItemProperty -Path $inetPath -Name 'ProxyOverride' -Value '<local>;*.irtest' -Type String
+#endregion

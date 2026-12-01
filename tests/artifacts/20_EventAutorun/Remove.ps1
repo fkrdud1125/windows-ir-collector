@@ -80,3 +80,23 @@ if ((Test-Path $spe) -and -not (Get-ChildItem $spe) -and -not (Get-Item $spe).Ge
 #region defender_exclusions
 Remove-MpPreference -ExclusionPath 'C:\ProgramData\IRTest\excl' -ExclusionExtension '.irtest' -ExclusionProcess 'irtest_proc.exe' -ErrorAction SilentlyContinue
 #endregion
+
+#region proxy
+# New.ps1이 저장한 원래 값으로 되돌린다(값이 원래 없었으면 삭제)
+$origFile = 'C:\ProgramData\IRTest\proxy_orig.json'
+if (Test-Path $origFile) {
+    $orig = Get-Content -LiteralPath $origFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $connPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\Connections'
+    if ($orig.WinHttpSettings) {
+        Set-ItemProperty -Path $connPath -Name 'WinHttpSettings' -Value ([Convert]::FromBase64String($orig.WinHttpSettings)) -Type Binary
+    }
+    else { & "$env:SystemRoot\System32\netsh.exe" winhttp reset proxy | Out-Null }
+    $inetPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+    foreach ($n in 'ProxyEnable', 'ProxyServer', 'ProxyOverride') {
+        if ($null -eq $orig.$n) { Remove-ItemProperty -Path $inetPath -Name $n -ErrorAction SilentlyContinue }
+        elseif ($n -eq 'ProxyEnable') { Set-ItemProperty -Path $inetPath -Name $n -Value ([int]$orig.$n) -Type DWord }
+        else { Set-ItemProperty -Path $inetPath -Name $n -Value ([string]$orig.$n) -Type String }
+    }
+    Remove-Item -LiteralPath $origFile -ErrorAction SilentlyContinue
+}
+#endregion
