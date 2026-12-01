@@ -163,3 +163,10 @@ New-Item -Path "$spe\irtest_dbg.exe" -Force | Out-Null
 New-ItemProperty -Path "$spe\irtest_dbg.exe" -Name 'ReportingMode' -PropertyType DWord -Value 1 -Force | Out-Null
 New-ItemProperty -Path "$spe\irtest_dbg.exe" -Name 'MonitorProcess' -PropertyType String -Value 'C:\ProgramData\IRTest\mon.exe' -Force | Out-Null
 #endregion
+
+#region defender_exclusions
+# Defender 제외 항목 3종 추가(VM 전용: 보안 설정 변경이므로 실제 PC에서 실행 금지). Remove.ps1이 같은 값만 제거한다.
+# Tamper Protection·정책 관리 환경에서는 추가가 거부될 수 있다.
+# 확인(defender_exclusions.csv): Path / C:\ProgramData\IRTest\excl, Extension / .irtest, Process / irtest_proc.exe
+Add-MpPreference -ExclusionPath 'C:\ProgramData\IRTest\excl' -ExclusionExtension '.irtest' -ExclusionProcess 'irtest_proc.exe'
+#endregion

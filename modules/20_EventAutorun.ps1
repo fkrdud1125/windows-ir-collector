@@ -845,6 +845,59 @@ function Invoke-EAIfeoCollection {
 
 #endregion
 
+#region autorun - defender_exclusions
+
+<#
+.SYNOPSIS
+    Defender 제외 목록을 defender_exclusions.csv로 저장한다(Get-MpPreference, 읽기 전용).
+.DESCRIPTION
+    ExclusionPath·Extension·Process·IpAddress의 값마다 한 행. 필수: ExclusionType, Value.
+    Get-MpPreference를 쓸 수 없거나 실패(서비스 중지, 타사 백신 등): ABSENT, Reason에 상세.
+    값이 'N/A: Must be an administrator...'(권한 부족 표시)이면: FAILED / AccessDenied.
+    제외 항목 0건: EMPTY.
+.OUTPUTS
+    없음(collection_log 기록).
+#>
+function Invoke-EADefenderExclusionCollection {
+    $cols = @('ExclusionType', 'Value')
+    $rel = '20_event_autorun\autorun\defender_exclusions.csv'
+    Invoke-IRCollectionItem -ItemId 'FR-04' -ItemName 'defender_exclusions' -Source 'Get-MpPreference' `
+        -FailureCsv @{ RelativePath = $rel; Columns = $cols } -ScriptBlock {
+        if (-not (Get-Command -Name 'Get-MpPreference' -ErrorAction SilentlyContinue)) {
+            $csv = Export-IRCsv -RelativePath $rel -Columns $cols -Status 'ABSENT' -ErrorReason 'TargetAbsent'
+            return @{ Status = 'ABSENT'; RecordCount = 0; Reason = 'Get-MpPreference not available (Defender module missing)'; OutputFile = $rel }
+        }
+        try {
+            $mp = Get-MpPreference -ErrorAction Stop
+        }
+        catch {
+            $csv = Export-IRCsv -RelativePath $rel -Columns $cols -Status 'ABSENT' -ErrorReason 'TargetAbsent'
+            return @{ Status = 'ABSENT'; RecordCount = 0; Reason = ('Defender not queryable: ' + $_.Exception.Message); OutputFile = $rel }
+        }
+
+        $types = [ordered]@{ ExclusionPath = 'Path'; ExclusionExtension = 'Extension'; ExclusionProcess = 'Process'; ExclusionIpAddress = 'IpAddress' }
+        $rows = New-Object System.Collections.Generic.List[object]
+        foreach ($prop in $types.Keys) {
+            $p = $mp.PSObject.Properties[$prop]
+            if (-not $p -or $null -eq $p.Value) { continue }
+            foreach ($v in @($p.Value)) {
+                $text = [string]$v
+                if ($text -match '^N/A: Must be an administrator') {
+                    $csv = Export-IRCsv -RelativePath $rel -Columns $cols -Status 'FAILED' -ErrorReason 'AccessDenied'
+                    return @{ Status = 'FAILED'; RecordCount = 0; Reason = ('AccessDenied: ' + $text); OutputFile = $rel }
+                }
+                if ($text -eq '') { continue }
+                $rows.Add([pscustomobject]@{ ExclusionType = $types[$prop]; Value = $text; ObservedTime_UTC = (Get-IRUtcNow); ErrorReason = '' })
+            }
+        }
+        $status = Resolve-IRItemStatus -Rows $rows.ToArray() -RequiredColumns @('ExclusionType', 'Value')
+        $csv = Export-IRCsv -RelativePath $rel -Columns $cols -Rows $rows.ToArray() -Status $status
+        @{ Status = $status; RecordCount = $csv.RecordCount; Reason = ''; OutputFile = $rel }
+    }
+}
+
+#endregion
+
 <#
 .SYNOPSIS
     20번 모듈 진입 함수. FR-04 이벤트 및 자동 실행 항목을 순서대로 수집한다.
@@ -874,4 +927,5 @@ function Invoke-IRModule {
     Invoke-EAWinlogonCollection -UserInfo $userInfo
     Invoke-EAWmiSubscriptionCollection
     Invoke-EAIfeoCollection
+    Invoke-EADefenderExclusionCollection
 }

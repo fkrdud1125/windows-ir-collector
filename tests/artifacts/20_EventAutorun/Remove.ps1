@@ -76,3 +76,7 @@ Remove-Item -Path "$spe\irtest_dbg.exe" -Recurse -ErrorAction SilentlyContinue
 # New.ps1이 SilentProcessExit 키를 새로 만들었고 비어 있으면 키도 정리
 if ((Test-Path $spe) -and -not (Get-ChildItem $spe) -and -not (Get-Item $spe).GetValueNames()) { Remove-Item -Path $spe -ErrorAction SilentlyContinue }
 #endregion
+
+#region defender_exclusions
+Remove-MpPreference -ExclusionPath 'C:\ProgramData\IRTest\excl' -ExclusionExtension '.irtest' -ExclusionProcess 'irtest_proc.exe' -ErrorAction SilentlyContinue
+#endregion
