@@ -1,2 +1,35 @@
 ﻿{
+  "Volumes": { "Mode": "AllFixed" },
+  "Users": { "Exclude": ["Default", "Default User", "Public", "All Users"] },
+  "Browsers": ["Edge", "Chrome", "Firefox"],
+  "EventChannels": [
+    "System",
+    "Security",
+    "Application",
+    "Microsoft-Windows-Windows Defender/Operational",
+    "Windows PowerShell",
+    "Microsoft-Windows-PowerShell/Operational",
+    "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational",
+    "Microsoft-Windows-WMI-Activity/Operational",
+    "Microsoft-Windows-Windows Firewall With Advanced Security/Firewall"
+  ],
+  "RecycleBin": { "CollectRFiles": false },
+  "ZoneIdentifier": {
+    "Folders": ["Downloads", "Desktop", "Documents"],
+    "Recurse": true,
+    "IncludeOneDrive": true,
+    "MaxFiles": 50000
+  },
+  "PowerShellHistory": { "Enabled": true },
+  "SetupApi": { "IncludeRotated": true },
+  "RegistryValues": { "Enabled": false },
+  "Modules": {
+    "00_Case": true,
+    "10_Volatile": true,
+    "20_EventAutorun": true,
+    "21_NtfsRegistry": true,
+    "22_Activity": true,
+    "30_Memory": true,
+    "80_Report": true
+  }
 }
