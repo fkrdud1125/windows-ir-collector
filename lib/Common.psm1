@@ -104,8 +104,8 @@ function New-IRContext {
             if ($_.PSObject.Properties['Method'] -and $_.Method) { [string]$_.Method }
         })
     Initialize-IRLog -OutputRoot $outputRoot -ExtraMethods $toolMethods
-    if (Get-Command -Name 'Initialize-IRTools' -ErrorAction SilentlyContinue) {
-        Initialize-IRTools -ToolsConfig $tools -ToolsDir (Join-Path (Join-Path $RepoRoot 'tools') 'bin') -WorkingDirectory $outputRoot
+    if (Get-Command -Name 'Initialize-IRToolSet' -ErrorAction SilentlyContinue) {
+        Initialize-IRToolSet -ToolsConfig $tools -ToolsDir (Join-Path (Join-Path $RepoRoot 'tools') 'bin') -WorkingDirectory $outputRoot
     }
     else {
         Write-Warning 'Tools.psm1이 로드되지 않았습니다. 외부 도구(RawCopy 등)를 쓰는 항목은 실패로 기록됩니다.'
@@ -778,7 +778,7 @@ function Copy-IRFile {
 
         $order = if ($Mode -eq 'FileCopyFirst') { @('FileCopy', 'RawCopy') } else { @('RawCopy', 'FileCopy') }
         $messages = New-Object System.Collections.Generic.List[string]
-        $lastCode = 'QueryFailed'
+        $codes = New-Object System.Collections.Generic.List[string]
         for ($i = 0; $i -lt $order.Count; $i++) {
             $method = $order[$i]
             $r = if ($method -eq 'FileCopy') { Copy-IRFileStream -Source $SourcePath -Destination $dest } else { Copy-IRFileRaw -Source $SourcePath -Destination $dest }
@@ -789,10 +789,11 @@ function Copy-IRFile {
                 return $result
             }
             $messages.Add(('{0}: {1}' -f $method, $r.Message))
-            $lastCode = $r.ErrorCode
+            $codes.Add([string]$r.ErrorCode)
         }
-        # 두 방식 모두 실패. 일반 복사 쪽 코드(권한·없음)가 더 구체적이면 그것을 쓴다.
-        $result.ErrorCode = if ($lastCode) { $lastCode } else { 'QueryFailed' }
+        # 두 방식 모두 실패: AccessDenied > NotFound > QueryFailed 순으로 고른다.
+        # (도구 미등록 NotSupported는 파일 복사 실패의 원인 코드로 쓰지 않고 Message에만 남긴다.)
+        $result.ErrorCode = if ($codes.Contains('AccessDenied')) { 'AccessDenied' } elseif ($codes.Contains('NotFound')) { 'NotFound' } else { 'QueryFailed' }
         $result.Message = ($messages -join ' / ')
         return $result
     }
