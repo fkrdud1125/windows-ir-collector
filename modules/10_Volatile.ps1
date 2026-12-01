@@ -21,26 +21,41 @@ function Get-IRVolatileErrorCode {
 
 # Publish a complete CSV without exposing an incomplete write at the final path.
 function Export-IRVolatileCsv {
-    param([string]$Path, [string[]]$Columns, [object[]]$Rows)
+    param([string]$RelativePath, [string[]]$Columns, [object[]]$Rows, [string]$Status, [string]$ErrorReason)
 
-    $temporaryPath = Join-Path ([IO.Path]::GetDirectoryName($Path)) ('.' + [guid]::NewGuid() + '.tmp')
+    $temporaryRelativePath = Join-Path (Split-Path $RelativePath -Parent) ('.' + [guid]::NewGuid() + '.tmp')
+    $temporaryPath = ConvertTo-IRLongPath -Path (Resolve-IROutputPath -RelativePath $temporaryRelativePath)
+    $path = ConvertTo-IRLongPath -Path (Resolve-IROutputPath -RelativePath $RelativePath)
     try {
-        Export-IRCsv -Path $temporaryPath -Columns $Columns -Rows $Rows | Out-Null
-        if ([IO.File]::Exists($Path)) {
-            [IO.File]::Replace($temporaryPath, $Path, [NullString]::Value)
+        $arguments = @{ RelativePath = $temporaryRelativePath; Columns = $Columns; Rows = $Rows; Status = $Status }
+        if ($ErrorReason) { $arguments.ErrorReason = $ErrorReason }
+        $result = Export-IRCsv @arguments
+        if ($null -eq $result -or $result.RecordCount -lt 0) {
+            throw "Export-IRCsv failed to write $RelativePath."
+        }
+        if ($result.RecordCount -ne $Rows.Count -or $result.RelativePath -ne $temporaryRelativePath -or
+            (ConvertTo-IRLongPath -Path $result.FullPath) -ne $temporaryPath) {
+            throw "Export-IRCsv returned an unexpected result for $RelativePath."
+        }
+        if ([IO.File]::Exists($path)) {
+            [IO.File]::Replace($temporaryPath, $path, [NullString]::Value)
         }
         else {
-            [IO.File]::Move($temporaryPath, $Path)
+            [IO.File]::Move($temporaryPath, $path)
         }
+        return $result.RecordCount
     }
     finally {
-        Remove-Item -LiteralPath $temporaryPath -ErrorAction SilentlyContinue
+        try {
+            if ([IO.File]::Exists($temporaryPath)) { [IO.File]::Delete($temporaryPath) }
+        }
+        catch { Write-Warning "FR-02 temporary CSV cleanup: $($_.Exception.Message)" }
     }
 }
 
 # Read the process snapshot and resolve owners through Win32_Process methods.
 function Get-IRVolatileProcess {
-    param([hashtable]$Names, [System.Collections.Generic.List[string]]$Details, [string]$TimeFormat)
+    param([hashtable]$Names, [System.Collections.Generic.List[string]]$Details)
 
     $snapshot = [System.Collections.Generic.List[object]]::new()
     $snapshotError = $null
@@ -64,11 +79,10 @@ function Get-IRVolatileProcess {
             ErrorReason = ''
         }
         $creationDate = $process.PSObject.Properties['CreationDate']
-        if ($creationDate -and $creationDate.Value -is [datetime]) {
-            $row.StartTime_UTC = $creationDate.Value.ToUniversalTime().ToString($TimeFormat, [Globalization.CultureInfo]::InvariantCulture)
-        }
+        $processStart = ConvertTo-IRDateTime -Value $creationDate.Value
+        $row.StartTime_UTC = ConvertTo-IRUtcString -DateTime $processStart
         if ($null -ne $row.PID) {
-            $Names[[uint32]$row.PID] = @{ Name = $row.Name; Started = $row.StartTime_UTC }
+            $Names[[uint32]$row.PID] = @{ Name = $row.Name; Started = $processStart }
         }
         $issues = foreach ($column in 'Path', 'CommandLine', 'StartTime_UTC', 'UserName', 'UserSid') {
             if ($column -eq 'StartTime_UTC') {
@@ -287,13 +301,13 @@ function Write-IRVolatileResult {
         $Capture.Rows | ForEach-Object { $_.ErrorReason } | Where-Object { $_ } | Select-Object -Unique
     ) -join ' | '
     try {
-        Add-IRCollectionLog -ItemId 'FR-02' -ItemName $item.Name -Source $item.Source -StartTime_UTC $Capture.Start -EndTime_UTC $Capture.End -Status $Capture.Status -RecordCount $Capture.Count -Reason $summary -OutputFile $Capture.RelativeFile | Out-Null
+        Write-IRCollectionLog -ItemId 'FR-02' -ItemName $item.Name -Source $item.Source -StartTime_UTC $Capture.Start -EndTime_UTC $Capture.End -Status $Capture.Status -RecordCount $Capture.Count -Reason $summary -OutputFile $Capture.RelativeFile
     }
     catch { Write-Warning "FR-02 $($item.Name) collection log: $($_.Exception.Message)" }
 
     if ($Capture.RelativeFile -and $Capture.Count) {
         try {
-            Add-IRAcquisitionLog -ItemId 'FR-02' -SourcePath $item.Source -OriginalName $Capture.FileName -OutputFile $Capture.RelativeFile -Method 'Query' -Status $Capture.Status -AcquiredTime_UTC $Capture.End | Out-Null
+            Write-IRAcquisitionLog -ItemId 'FR-02' -SourcePath $item.Source -OriginalName $Capture.FileName -OutputFile $Capture.RelativeFile -Method 'Query' -Status $Capture.Status -AcquiredTime_UTC $Capture.End
         }
         catch { Write-Warning "FR-02 $($item.Name) acquisition log: $($_.Exception.Message)" }
     }
@@ -305,11 +319,13 @@ function Invoke-IRVolatile {
     param([Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$OutputPath)
 
     $ErrorActionPreference = 'Stop'
-    Get-Command Export-IRCsv, Add-IRCollectionLog, Add-IRAcquisitionLog -ErrorAction Stop | Out-Null
+    Get-Command Get-IRContext, Export-IRCsv, Write-IRCollectionLog, Write-IRAcquisitionLog -ErrorAction Stop | Out-Null
+    $context = Get-IRContext
     $caseDirectory = Get-Item -LiteralPath "$OutputPath"
-    if ($caseDirectory -isnot [IO.DirectoryInfo]) { throw 'OutputPath must be an existing case directory.' }
-    $folder = Join-Path "$($caseDirectory.FullName)" '10_volatile'
-    New-Item -ItemType Directory -Path "$folder" -Force | Out-Null
+    if ($caseDirectory -isnot [IO.DirectoryInfo] -or
+        $caseDirectory.FullName.TrimEnd('\') -ne $context.OutputRoot.TrimEnd('\')) {
+        throw 'OutputPath must match the active case OutputRoot.'
+    }
 
     $timeFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'"
     $processNames = @{}
@@ -353,7 +369,7 @@ function Invoke-IRVolatile {
                 $observed = [datetime]::UtcNow
                 & {
                     switch ($item.Name) {
-                        processes { Get-IRVolatileProcess -Names $processNames -Details $details -TimeFormat $timeFormat }
+                        processes { Get-IRVolatileProcess -Names $processNames -Details $details }
                         logon_sessions { Get-IRVolatileLogonSession -Details $details -TimeFormat $timeFormat }
                         smb_shares { Get-SmbShare -IncludeHidden -ErrorAction Stop }
                         netbios_cache { Get-IRVolatileNetBiosCache }
@@ -399,8 +415,6 @@ function Invoke-IRVolatile {
             $wholeError = Get-IRVolatileErrorCode $_
             $details.Add($_.Exception.Message)
         }
-        $end = [datetime]::UtcNow.ToString($timeFormat, [Globalization.CultureInfo]::InvariantCulture)
-        $columns += 'ObservedTime_UTC', 'ErrorReason'
         $count = $rows.Count
         $status = if ($count) {
             if ($partial -or $wholeError) { 'PARTIAL' } else { 'SUCCESS' }
@@ -413,50 +427,42 @@ function Invoke-IRVolatile {
                 default { 'FAILED' }
             }
         }
-        if ($status -in 'ABSENT', 'UNSUPPORTED', 'FAILED') {
-            $marker = [ordered]@{}
-            foreach ($column in $columns) { $marker[$column] = $null }
-            $marker.ObservedTime_UTC = $observed.ToString($timeFormat, [Globalization.CultureInfo]::InvariantCulture)
-            $marker.ErrorReason = $wholeError
-            $rows.Add([pscustomobject]$marker)
-        }
-
         $fileName = "$($item.Name).csv"
         $relativeFile = Join-Path '10_volatile' $fileName
-        $path = Join-Path $folder $fileName
+        $itemError = if ($status -in 'ABSENT', 'UNSUPPORTED', 'FAILED') { $wholeError }
         try {
-            Export-IRVolatileCsv -Path $path -Columns $columns -Rows ($rows.ToArray())
+            $count = Export-IRVolatileCsv -RelativePath $relativeFile -Columns $columns -Rows ($rows.ToArray()) -Status $status -ErrorReason $itemError
         }
         catch {
-            $details.Add("CSV write (queried $count data rows): $($_.Exception.Message)")
+            $details.Add("CSV write (queried $($rows.Count) data rows): $($_.Exception.Message)")
             $relativeFile = ''
             $status = 'FAILED'
             $count = 0
         }
         $capture = [pscustomobject]@{
             Item = $item; Columns = $columns; Rows = $rows.ToArray(); Details = $details
-            Start = $started.ToString($timeFormat, [Globalization.CultureInfo]::InvariantCulture); End = $end
-            Status = $status; Count = $count; FileName = $fileName; RelativeFile = $relativeFile; Path = $path
+            Start = ConvertTo-IRUtcString -DateTime $started; End = Get-IRUtcNow
+            Status = $status; Count = $count; FileName = $fileName; RelativeFile = $relativeFile; Observed = $observed
         }
-        if ($isSocket -and $count) { $pendingSockets.Add($capture) }
+        if ($isSocket -and $count -and ($capture.Rows | Where-Object { -not [string]::IsNullOrEmpty($_.PID) } | Select-Object -First 1)) {
+            $pendingSockets.Add($capture)
+        }
         else { Write-IRVolatileResult -Capture $capture }
 
         if ($item.Name -eq 'processes') {
             foreach ($socket in $pendingSockets) {
                 try {
-                    $enriched = @($socket.Rows | Select-Object -Property $socket.Columns)
+                    $enriched = @($socket.Rows | Select-Object -Property ($socket.Columns + 'ObservedTime_UTC' + 'ErrorReason'))
                     foreach ($row in $enriched) {
                         if ([string]::IsNullOrEmpty($row.PID)) { continue }
                         $process = $processNames[[uint32]$row.PID]
-                        $culture = [Globalization.CultureInfo]::InvariantCulture
-                        $processStart = [datetime]::MinValue
                         if (-not $process) {
                             $reason = if ($wholeError) { 'QueryFailed' } else { 'NotFound' }
                         }
-                        elseif (-not [datetime]::TryParseExact([string]$process.Started, $timeFormat, $culture, [Globalization.DateTimeStyles]::None, [ref]$processStart)) {
+                        elseif ($null -eq $process.Started) {
                             $reason = 'QueryFailed'
                         }
-                        elseif ($processStart -gt [datetime]::ParseExact($row.ObservedTime_UTC, $timeFormat, $culture)) {
+                        elseif ($process.Started -gt $socket.Observed) {
                             $reason = 'NotFound'
                         }
                         elseif (-not $process.Name) {
@@ -471,13 +477,15 @@ function Invoke-IRVolatile {
                             $row.ErrorReason = (@($row.ErrorReason, $issue) | Where-Object { $_ }) -join '; '
                         }
                     }
-                    Export-IRVolatileCsv -Path $socket.Path -Columns $socket.Columns -Rows $enriched
+                    $enrichedCount = Export-IRVolatileCsv -RelativePath $socket.RelativeFile -Columns $socket.Columns -Rows $enriched -Status $socket.Status
+                    $socket.Count = $enrichedCount
                     $socket.Rows = $enriched
                 }
                 catch {
                     $socket.Details.Add("CSV enrichment: $($_.Exception.Message)")
                     $socket.Status = 'PARTIAL'
                 }
+                $socket.End = Get-IRUtcNow
                 Write-IRVolatileResult -Capture $socket
             }
             $pendingSockets.Clear()
