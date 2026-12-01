@@ -482,6 +482,7 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 
 - `Method`: `RawCopy`, `RegSave`, `FileCopy`, `WevtutilExport`, `Query` 중 하나. 메모리 수집 도구용 값은 도구가 정해지면 추가한다.
 - 실제로 복사·내보낸 파일만 기록한다. 원래 없을 수 있는 보조 파일(-wal, -journal, .LOG1, .LOG2)이 없으면 기록하지 않는다.
+- acquisition의 Status는 파일 확보 결과이며, 항목 상태와 다를 수 있다. 예: 0건 EVTX는 collection_log EMPTY, acquisition SUCCESS
 
 ## 6. JSON
 
