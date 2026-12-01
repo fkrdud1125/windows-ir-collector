@@ -53,10 +53,15 @@
 │   ├─ volumes\<드라이브>\                            예: C\, D\
 │   │   ├─ MFT.bin                                   원래 이름 $MFT
 │   │   ├─ UsnJrnl_J.bin                             원래 이름 $Extend\$UsnJrnl:$J
-│   │   └─ LogFile.bin                               원래 이름 $LogFile
+│   │   ├─ UsnJrnl_Max.bin                           원래 이름 $Extend\$UsnJrnl:$Max
+│   │   ├─ LogFile.bin                               원래 이름 $LogFile
+│   │   └─ Secure_SDS.bin                            원래 이름 $Secure:$SDS
 │   ├─ hives\
 │   │   ├─ SYSTEM, SYSTEM.LOG1, SYSTEM.LOG2
-│   │   └─ SOFTWARE, SOFTWARE.LOG1, SOFTWARE.LOG2
+│   │   ├─ SOFTWARE, SOFTWARE.LOG1, SOFTWARE.LOG2
+│   │   ├─ SAM, SAM.LOG1, SAM.LOG2
+│   │   ├─ SECURITY, SECURITY.LOG1, SECURITY.LOG2
+│   │   └─ DEFAULT, DEFAULT.LOG1, DEFAULT.LOG2
 │   └─ users\<사용자명>_<SID끝자리>\
 │       ├─ NTUSER.DAT, ntuser.dat.LOG1, ntuser.dat.LOG2
 │       └─ UsrClass.dat, UsrClass.dat.LOG1, UsrClass.dat.LOG2

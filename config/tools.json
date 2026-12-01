@@ -17,6 +17,23 @@
       ]
     },
     {
+      "Name": "RawCopy",
+      "Version": "1.0.0.22 (master 커밋 0d8d690, 정식 릴리스 아님)",
+      "FileName": "RawCopy64.exe",
+      "SourceUrl": "https://raw.githubusercontent.com/jschicht/RawCopy/0d8d690c0f0fe9d2c68c5fce02d26d0efa53459c/RawCopy64.exe",
+      "License": "CC BY 3.0 (원문에 이름·버전 표기 없음, 본문이 CC BY 3.0 Unported 법률 조항과 일치. tools/LICENSES/RawCopy_LICENSE.md)",
+      "Sha256": "619795AA357E1EB36FEBF45B398CCCCB289CB27B547814BFB422EFB3E8F98E3D",
+      "UsedBy": ["FR-05"],
+      "Role": "RawFileCopyAllAttr",
+      "Method": "RawCopy",
+      "Arguments": ["/FileNamePath:{Source}", "/OutputPath:{OutputDir}", "/AllAttr:1"],
+      "Notes": [
+        "위 RawCopy와 같은 실행 파일. 대체 데이터 스트림($UsnJrnl:$J, $UsnJrnl:$Max, $Secure:$SDS)은 경로로 지정할 수 없어 파일의 모든 속성을 뽑는다",
+        "결과 파일 이름: <파일>[ADS_<스트림>] (예: $UsnJrnl[ADS_$J]), 그 밖의 속성은 <파일>__<속성>.bin",
+        "$J는 희소 파일이라 논리 크기 전체(앞쪽 0 포함)를 쓴다"
+      ]
+    },
+    {
       "Name": "WinPmem",
       "Version": "winpmem_mini_x64_rc2 (v4.0.rc1, 2020-10-13)",
       "FileName": "winpmem_mini_x64_rc2.exe",

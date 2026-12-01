@@ -813,6 +813,74 @@ function Copy-IRFile {
     }
 }
 
+<#
+.SYNOPSIS
+    로드된 레지스트리 하이브를 reg save로 결과 폴더에 저장한다(RawCopy 실패 시 대체 방식, 발주처 Q7).
+.DESCRIPTION
+    원본 파일이 아니라 현재 레지스트리 내용을 새 하이브 파일로 쓴 사본이다. 그래서 확보 상태는 PARTIAL이다.
+    대상 시스템의 레지스트리는 바꾸지 않는다(읽어서 결과 폴더에 파일로 쓰기만 함). reg load는 쓰지 않는다.
+    로드되지 않은 하이브(로그인하지 않은 사용자의 NTUSER.DAT 등)는 저장할 수 없다.
+.PARAMETER RegistryPath
+    저장할 키. 'HKLM\SAM', 'HKLM\SYSTEM', 'HKU\.DEFAULT', 'HKU\<SID>', 'HKU\<SID>_Classes' 형식.
+.PARAMETER RelativeDestination
+    결과 루트 기준 대상 경로(파일명 포함). 이미 있으면 덮어쓰지 않고 실패.
+.PARAMETER ItemId
+    acquisition 기록용 항목 번호(FR-xx).
+.PARAMETER OriginalName
+    acquisition의 OriginalName(원본 하이브 파일 이름, 예: SAM).
+.OUTPUTS
+    {Success, Method('RegSave'), RegistryPath, OutputFile, ErrorCode, Message}.
+    성공 시에만 acquisition에 한 행 기록(SourcePath=RegistryPath, Method RegSave, Status PARTIAL).
+    reg.exe 출력은 언어마다 달라 오류 종류를 구분하지 않고 QueryFailed로 돌려준다(출력은 Message에). 예외 없음.
+#>
+function Save-IRRegistryHive {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][ValidatePattern('^(HKLM|HKU)\\.+')][string]$RegistryPath,
+        [Parameter(Mandatory = $true)][string]$RelativeDestination,
+        [Parameter(Mandatory = $true)][ValidatePattern('^(FR|TR)-\d{2}$')][string]$ItemId,
+        [Parameter(Mandatory = $true)][string]$OriginalName
+    )
+    $result = [pscustomobject]@{
+        Success = $false; Method = 'RegSave'; RegistryPath = $RegistryPath; OutputFile = $RelativeDestination
+        ErrorCode = ''; Message = ''
+    }
+    $dest = $null
+    try {
+        $dest = Resolve-IROutputPath -RelativePath $RelativeDestination
+        [void][IO.Directory]::CreateDirectory((Split-Path -Path $dest -Parent))
+        if ([IO.File]::Exists($dest)) {
+            $result.ErrorCode = 'QueryFailed'; $result.Message = "대상 파일이 이미 있습니다: $dest"
+            return $result
+        }
+
+        $exe = Join-Path $env:SystemRoot 'System32\reg.exe'
+        # /y: 대상 파일이 있을 때 확인 질문으로 멈추지 않게 한다(위에서 없는 것을 이미 확인함).
+        # PS 5.1은 표준 오류의 빈 줄을 'System.Management.Automation.RemoteException' 문자열로 바꾸므로 걸러 낸다.
+        $lines = & $exe save $RegistryPath $dest /y 2>&1 | ForEach-Object { [string]$_ } |
+            Where-Object { $_ -and $_ -ne 'System.Management.Automation.RemoteException' }
+        $code = $LASTEXITCODE
+        $out = ((@($lines) -join ' ') -replace '\s+', ' ').Trim()
+
+        if ($code -ne 0 -or -not [IO.File]::Exists($dest)) {
+            $result.ErrorCode = 'QueryFailed'
+            $result.Message = 'reg save 실패: exit={0} {1}' -f $code, $out
+            if ([IO.File]::Exists($dest)) { try { [IO.File]::Delete($dest) } catch { Write-Verbose '부분 저장 파일 삭제 실패' } }
+            return $result
+        }
+
+        $result.Success = $true
+        Write-IRAcquisitionLog -ItemId $ItemId -SourcePath $RegistryPath -OriginalName $OriginalName -OutputFile $RelativeDestination `
+            -Method 'RegSave' -Status 'PARTIAL' -AcquiredTime_UTC (Get-IRUtcNow)
+        return $result
+    }
+    catch {
+        $result.ErrorCode = Get-IRErrorCode -ErrorRecord $_
+        $result.Message = $_.Exception.Message
+        return $result
+    }
+}
+
 #endregion
 
 #region 레지스트리
@@ -1181,7 +1249,7 @@ Export-ModuleMember -Function @(
     'ConvertTo-IRLongPath', 'Resolve-IROutputPath', 'New-IROutputDirectory', 'Get-IRUserFolderName',
     'Get-IRTargetUser',
     'Export-IRCsv', 'Export-IRJson',
-    'Copy-IRFile',
+    'Copy-IRFile', 'Save-IRRegistryHive',
     'ConvertTo-IRJsonArray', 'ConvertTo-IRRegistryString', 'Get-IRRegistryValue', 'Get-IRRegistrySubKeyName',
     'Get-IRErrorCode', 'Join-IRErrorReason', 'Resolve-IRItemStatus', 'Invoke-IRCollectionItem'
 )
