@@ -782,11 +782,15 @@ function ConvertTo-EAIfeoRow {
 
 <#
 .SYNOPSIS
-    IFEO와 SilentProcessExit 설정을 ifeo.csv로 저장한다(HKLM 64비트·WOW6432Node, 읽기 전용).
+    IFEO와 SilentProcessExit 설정을 ifeo.csv로 저장한다(HKLM, 읽기 전용).
 .DESCRIPTION
     IFEO\<이미지>: Debugger, GlobalFlag, VerifierDlls 중 하나라도 있으면 그 3개 값만 행으로 남긴다.
     IFEO\<이미지>\<필터 키>: FilterFullPath가 있으면(UseFilter 방식) 그 키의 FilterFullPath와 Debugger를 남긴다.
     SilentProcessExit\<이미지>: 값 전체를 남긴다.
+    IFEO는 64비트 경로만 읽는다. Microsoft "Registry Keys Affected by WOW64"
+    (learn.microsoft.com/windows/win32/winprog64/shared-registry-keys)에서 IFEO는 Windows 7/Server 2008 R2 이후
+    Shared 키다(물리적으로 하나의 키가 64비트·32비트 뷰에 모두 보임). WOW6432Node 경로까지 읽으면 같은 행이 두 번 나온다.
+    SilentProcessExit는 그 표에 없어 HKLM\SOFTWARE의 리디렉션을 따르므로 64비트·WOW6432Node 두 경로를 모두 읽는다.
     KeyPath는 'HKLM\...' 전체 경로로 64비트·WOW6432Node·필터 키를 구분한다.
     필수: KeyPath, ValueName. 키 접근 실패가 있으면 PARTIAL, Reason에 키 목록.
 .OUTPUTS
@@ -795,36 +799,38 @@ function ConvertTo-EAIfeoRow {
 function Invoke-EAIfeoCollection {
     $cols = @('KeyPath', 'ImageName', 'ValueName', 'ValueData')
     $rel = '20_event_autorun\autorun\ifeo.csv'
-    Invoke-IRCollectionItem -ItemId 'FR-04' -ItemName 'ifeo' -Source 'HKLM ...\Image File Execution Options, ...\SilentProcessExit (64-bit, WOW6432Node)' `
+    Invoke-IRCollectionItem -ItemId 'FR-04' -ItemName 'ifeo' -Source 'HKLM ...\Image File Execution Options (64-bit, shared key), ...\SilentProcessExit (64-bit, WOW6432Node)' `
         -FailureCsv @{ RelativePath = $rel; Columns = $cols } -ScriptBlock {
         $targets = @('Debugger', 'GlobalFlag', 'VerifierDlls')
         $rows = New-Object System.Collections.Generic.List[object]
         $keyErrors = New-Object System.Collections.Generic.List[string]
         $nt = 'Microsoft\Windows NT\CurrentVersion'
-        foreach ($root in @('SOFTWARE', 'SOFTWARE\WOW6432Node')) {
-            # IFEO
-            $ifeo = "$root\$nt\Image File Execution Options"
-            $images = Get-IRRegistrySubKeyName -Hive LocalMachine -SubKey $ifeo
-            if ($images.ErrorCode) { $keyErrors.Add(('{0} ({1})' -f $images.KeyPath, $images.ErrorCode)) }
-            foreach ($img in $images.Names) {
-                $imgKey = "$ifeo\$img"
-                $r = Get-IRRegistryValue -Hive LocalMachine -SubKey $imgKey
-                if ($r.ErrorCode) { $keyErrors.Add(('{0} ({1})' -f $r.KeyPath, $r.ErrorCode)); continue }
-                if (@($r.Values | Where-Object { $targets -contains $_.Name }).Count -gt 0) {
-                    foreach ($x in (ConvertTo-EAIfeoRow -RegistryResult $r -ImageName $img -Names $targets)) { $rows.Add($x) }
-                }
-                # UseFilter 방식: <이미지>\<필터 키>에 FilterFullPath가 있는 경우
-                $filters = Get-IRRegistrySubKeyName -Hive LocalMachine -SubKey $imgKey
-                if ($filters.ErrorCode) { $keyErrors.Add(('{0} (subkeys: {1})' -f $filters.KeyPath, $filters.ErrorCode)); continue }
-                foreach ($fk in $filters.Names) {
-                    $fr = Get-IRRegistryValue -Hive LocalMachine -SubKey "$imgKey\$fk"
-                    if ($fr.ErrorCode) { $keyErrors.Add(('{0} ({1})' -f $fr.KeyPath, $fr.ErrorCode)); continue }
-                    if (@($fr.Values | Where-Object { $_.Name -eq 'FilterFullPath' }).Count -gt 0) {
-                        foreach ($x in (ConvertTo-EAIfeoRow -RegistryResult $fr -ImageName $img -Names @('FilterFullPath', 'Debugger'))) { $rows.Add($x) }
-                    }
+
+        # IFEO: 64비트 경로만(공유 키라 WOW6432Node 경로는 같은 물리 키)
+        $ifeo = "SOFTWARE\$nt\Image File Execution Options"
+        $images = Get-IRRegistrySubKeyName -Hive LocalMachine -SubKey $ifeo
+        if ($images.ErrorCode) { $keyErrors.Add(('{0} ({1})' -f $images.KeyPath, $images.ErrorCode)) }
+        foreach ($img in $images.Names) {
+            $imgKey = "$ifeo\$img"
+            $r = Get-IRRegistryValue -Hive LocalMachine -SubKey $imgKey
+            if ($r.ErrorCode) { $keyErrors.Add(('{0} ({1})' -f $r.KeyPath, $r.ErrorCode)); continue }
+            if (@($r.Values | Where-Object { $targets -contains $_.Name }).Count -gt 0) {
+                foreach ($x in (ConvertTo-EAIfeoRow -RegistryResult $r -ImageName $img -Names $targets)) { $rows.Add($x) }
+            }
+            # UseFilter 방식: <이미지>\<필터 키>에 FilterFullPath가 있는 경우
+            $filters = Get-IRRegistrySubKeyName -Hive LocalMachine -SubKey $imgKey
+            if ($filters.ErrorCode) { $keyErrors.Add(('{0} (subkeys: {1})' -f $filters.KeyPath, $filters.ErrorCode)); continue }
+            foreach ($fk in $filters.Names) {
+                $fr = Get-IRRegistryValue -Hive LocalMachine -SubKey "$imgKey\$fk"
+                if ($fr.ErrorCode) { $keyErrors.Add(('{0} ({1})' -f $fr.KeyPath, $fr.ErrorCode)); continue }
+                if (@($fr.Values | Where-Object { $_.Name -eq 'FilterFullPath' }).Count -gt 0) {
+                    foreach ($x in (ConvertTo-EAIfeoRow -RegistryResult $fr -ImageName $img -Names @('FilterFullPath', 'Debugger'))) { $rows.Add($x) }
                 }
             }
-            # SilentProcessExit: 값 전체
+        }
+
+        foreach ($root in @('SOFTWARE', 'SOFTWARE\WOW6432Node')) {
+            # SilentProcessExit: 값 전체(리디렉션 키라 64비트·WOW6432Node가 서로 다른 키)
             $spe = "$root\$nt\SilentProcessExit"
             $speImages = Get-IRRegistrySubKeyName -Hive LocalMachine -SubKey $spe
             if ($speImages.ErrorCode) { $keyErrors.Add(('{0} ({1})' -f $speImages.KeyPath, $speImages.ErrorCode)) }

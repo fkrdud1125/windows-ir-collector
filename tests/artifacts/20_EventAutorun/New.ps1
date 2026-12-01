@@ -144,7 +144,8 @@ if (-not $hasBinding) {
 # 확인(ifeo.csv):
 #   HKLM\SOFTWARE\...\Image File Execution Options\irtest_dbg.exe / irtest_dbg.exe / Debugger / C:\ProgramData\IRTest\dbg.exe
 #     (같은 키의 MitigationOptions_IRTest 값은 행이 없어야 함: 대상 3개 값만 남김)
-#   HKLM\SOFTWARE\WOW6432Node\...\Image File Execution Options\irtest32.exe / irtest32.exe / GlobalFlag / 512
+#   HKLM\SOFTWARE\Microsoft\...\Image File Execution Options\irtest32.exe / irtest32.exe / GlobalFlag / 512
+#     (WOW6432Node 경로로 만들지만 IFEO는 공유 키라 64비트 경로 한 번만 나와야 함. WOW6432Node KeyPath 행은 없어야 함)
 #   HKLM\SOFTWARE\...\Image File Execution Options\irtest_filter.exe\IRTestFilter1 / irtest_filter.exe / FilterFullPath, Debugger
 #   HKLM\SOFTWARE\...\SilentProcessExit\irtest_dbg.exe / irtest_dbg.exe / ReportingMode=1, MonitorProcess=C:\ProgramData\IRTest\mon.exe
 $ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
