@@ -89,7 +89,7 @@
 │
 └─ 80_report\
     ├─ collection_log.csv                            항목·출처·시작/종료 시각·상태·사유·결과 파일
-    ├─ acquisition.csv                               원본 위치·원래 이름·취득 방식(RawCopy/reg save/일반 복사)
+    ├─ acquisition.csv                               원본 위치·원래 이름·취득 방식(Method: RawCopy, RegSave, FileCopy, WevtutilExport, WinPmem, Query)
     └─ summary.txt                                   상태별 건수, 실패·부분 수집 항목 요약
 ```
 
