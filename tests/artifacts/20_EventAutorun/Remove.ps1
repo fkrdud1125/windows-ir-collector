@@ -66,3 +66,13 @@ Get-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding | Where-Obje
 Get-CimInstance -Namespace $ns -ClassName CommandLineEventConsumer -Filter "Name='IRTestConsumer'" | Remove-CimInstance
 Get-CimInstance -Namespace $ns -ClassName __EventFilter -Filter "Name='IRTestFilter'" | Remove-CimInstance
 #endregion
+
+#region ifeo
+$ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
+Remove-Item -Path "$ifeo\irtest_dbg.exe", "$ifeo\irtest_filter.exe" -Recurse -ErrorAction SilentlyContinue
+Remove-Item -Path 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\irtest32.exe' -Recurse -ErrorAction SilentlyContinue
+$spe = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SilentProcessExit'
+Remove-Item -Path "$spe\irtest_dbg.exe" -Recurse -ErrorAction SilentlyContinue
+# New.ps1이 SilentProcessExit 키를 새로 만들었고 비어 있으면 키도 정리
+if ((Test-Path $spe) -and -not (Get-ChildItem $spe) -and -not (Get-Item $spe).GetValueNames()) { Remove-Item -Path $spe -ErrorAction SilentlyContinue }
+#endregion

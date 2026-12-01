@@ -138,3 +138,28 @@ if (-not $hasBinding) {
     New-CimInstance -Namespace $ns -ClassName __FilterToConsumerBinding -Property @{ Filter = [ref]$wmiFilter; Consumer = [ref]$wmiConsumer } | Out-Null
 }
 #endregion
+
+#region ifeo
+# 실제로 실행되지 않는 가짜 이미지 이름만 쓴다(irtest_*.exe).
+# 확인(ifeo.csv):
+#   HKLM\SOFTWARE\...\Image File Execution Options\irtest_dbg.exe / irtest_dbg.exe / Debugger / C:\ProgramData\IRTest\dbg.exe
+#     (같은 키의 MitigationOptions_IRTest 값은 행이 없어야 함: 대상 3개 값만 남김)
+#   HKLM\SOFTWARE\WOW6432Node\...\Image File Execution Options\irtest32.exe / irtest32.exe / GlobalFlag / 512
+#   HKLM\SOFTWARE\...\Image File Execution Options\irtest_filter.exe\IRTestFilter1 / irtest_filter.exe / FilterFullPath, Debugger
+#   HKLM\SOFTWARE\...\SilentProcessExit\irtest_dbg.exe / irtest_dbg.exe / ReportingMode=1, MonitorProcess=C:\ProgramData\IRTest\mon.exe
+$ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
+New-Item -Path "$ifeo\irtest_dbg.exe" -Force | Out-Null
+New-ItemProperty -Path "$ifeo\irtest_dbg.exe" -Name 'Debugger' -PropertyType String -Value 'C:\ProgramData\IRTest\dbg.exe' -Force | Out-Null
+New-ItemProperty -Path "$ifeo\irtest_dbg.exe" -Name 'MitigationOptions_IRTest' -PropertyType DWord -Value 1 -Force | Out-Null
+$ifeo32 = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
+New-Item -Path "$ifeo32\irtest32.exe" -Force | Out-Null
+New-ItemProperty -Path "$ifeo32\irtest32.exe" -Name 'GlobalFlag' -PropertyType DWord -Value 512 -Force | Out-Null
+New-Item -Path "$ifeo\irtest_filter.exe\IRTestFilter1" -Force | Out-Null
+New-ItemProperty -Path "$ifeo\irtest_filter.exe" -Name 'UseFilter' -PropertyType DWord -Value 1 -Force | Out-Null
+New-ItemProperty -Path "$ifeo\irtest_filter.exe\IRTestFilter1" -Name 'FilterFullPath' -PropertyType String -Value 'C:\ProgramData\IRTest\irtest_filter.exe' -Force | Out-Null
+New-ItemProperty -Path "$ifeo\irtest_filter.exe\IRTestFilter1" -Name 'Debugger' -PropertyType String -Value 'C:\ProgramData\IRTest\fdbg.exe' -Force | Out-Null
+$spe = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SilentProcessExit'
+New-Item -Path "$spe\irtest_dbg.exe" -Force | Out-Null
+New-ItemProperty -Path "$spe\irtest_dbg.exe" -Name 'ReportingMode' -PropertyType DWord -Value 1 -Force | Out-Null
+New-ItemProperty -Path "$spe\irtest_dbg.exe" -Name 'MonitorProcess' -PropertyType String -Value 'C:\ProgramData\IRTest\mon.exe' -Force | Out-Null
+#endregion

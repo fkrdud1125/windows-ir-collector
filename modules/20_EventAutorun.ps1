@@ -760,6 +760,91 @@ function Invoke-EAWmiSubscriptionCollection {
 
 #endregion
 
+#region autorun - ifeo
+
+# 목적: 레지스트리 키의 값 중 지정한 이름(없으면 전체)만 ifeo.csv 행으로 만든다.
+# 입력: 조회 결과(Get-IRRegistryValue), 이미지 이름, 남길 값 이름(빈 배열이면 전체).
+# 출력: 행 배열.
+function ConvertTo-EAIfeoRow {
+    param($RegistryResult, [string]$ImageName, [string[]]$Names = @())
+    foreach ($v in $RegistryResult.Values) {
+        if ($Names.Count -gt 0 -and $Names -notcontains $v.Name) { continue }
+        [pscustomobject]@{
+            KeyPath          = $RegistryResult.KeyPath
+            ImageName        = $ImageName
+            ValueName        = $v.Name
+            ValueData        = $(if ($v.ErrorCode) { '' } else { $v.Data })
+            ObservedTime_UTC = (Get-IRUtcNow)
+            ErrorReason      = $(if ($v.ErrorCode) { '{0}: ValueData' -f $v.ErrorCode } else { '' })
+        }
+    }
+}
+
+<#
+.SYNOPSIS
+    IFEO와 SilentProcessExit 설정을 ifeo.csv로 저장한다(HKLM 64비트·WOW6432Node, 읽기 전용).
+.DESCRIPTION
+    IFEO\<이미지>: Debugger, GlobalFlag, VerifierDlls 중 하나라도 있으면 그 3개 값만 행으로 남긴다.
+    IFEO\<이미지>\<필터 키>: FilterFullPath가 있으면(UseFilter 방식) 그 키의 FilterFullPath와 Debugger를 남긴다.
+    SilentProcessExit\<이미지>: 값 전체를 남긴다.
+    KeyPath는 'HKLM\...' 전체 경로로 64비트·WOW6432Node·필터 키를 구분한다.
+    필수: KeyPath, ValueName. 키 접근 실패가 있으면 PARTIAL, Reason에 키 목록.
+.OUTPUTS
+    없음(collection_log 기록).
+#>
+function Invoke-EAIfeoCollection {
+    $cols = @('KeyPath', 'ImageName', 'ValueName', 'ValueData')
+    $rel = '20_event_autorun\autorun\ifeo.csv'
+    Invoke-IRCollectionItem -ItemId 'FR-04' -ItemName 'ifeo' -Source 'HKLM ...\Image File Execution Options, ...\SilentProcessExit (64-bit, WOW6432Node)' `
+        -FailureCsv @{ RelativePath = $rel; Columns = $cols } -ScriptBlock {
+        $targets = @('Debugger', 'GlobalFlag', 'VerifierDlls')
+        $rows = New-Object System.Collections.Generic.List[object]
+        $keyErrors = New-Object System.Collections.Generic.List[string]
+        $nt = 'Microsoft\Windows NT\CurrentVersion'
+        foreach ($root in @('SOFTWARE', 'SOFTWARE\WOW6432Node')) {
+            # IFEO
+            $ifeo = "$root\$nt\Image File Execution Options"
+            $images = Get-IRRegistrySubKeyName -Hive LocalMachine -SubKey $ifeo
+            if ($images.ErrorCode) { $keyErrors.Add(('{0} ({1})' -f $images.KeyPath, $images.ErrorCode)) }
+            foreach ($img in $images.Names) {
+                $imgKey = "$ifeo\$img"
+                $r = Get-IRRegistryValue -Hive LocalMachine -SubKey $imgKey
+                if ($r.ErrorCode) { $keyErrors.Add(('{0} ({1})' -f $r.KeyPath, $r.ErrorCode)); continue }
+                if (@($r.Values | Where-Object { $targets -contains $_.Name }).Count -gt 0) {
+                    foreach ($x in (ConvertTo-EAIfeoRow -RegistryResult $r -ImageName $img -Names $targets)) { $rows.Add($x) }
+                }
+                # UseFilter 방식: <이미지>\<필터 키>에 FilterFullPath가 있는 경우
+                $filters = Get-IRRegistrySubKeyName -Hive LocalMachine -SubKey $imgKey
+                if ($filters.ErrorCode) { $keyErrors.Add(('{0} (subkeys: {1})' -f $filters.KeyPath, $filters.ErrorCode)); continue }
+                foreach ($fk in $filters.Names) {
+                    $fr = Get-IRRegistryValue -Hive LocalMachine -SubKey "$imgKey\$fk"
+                    if ($fr.ErrorCode) { $keyErrors.Add(('{0} ({1})' -f $fr.KeyPath, $fr.ErrorCode)); continue }
+                    if (@($fr.Values | Where-Object { $_.Name -eq 'FilterFullPath' }).Count -gt 0) {
+                        foreach ($x in (ConvertTo-EAIfeoRow -RegistryResult $fr -ImageName $img -Names @('FilterFullPath', 'Debugger'))) { $rows.Add($x) }
+                    }
+                }
+            }
+            # SilentProcessExit: 값 전체
+            $spe = "$root\$nt\SilentProcessExit"
+            $speImages = Get-IRRegistrySubKeyName -Hive LocalMachine -SubKey $spe
+            if ($speImages.ErrorCode) { $keyErrors.Add(('{0} ({1})' -f $speImages.KeyPath, $speImages.ErrorCode)) }
+            foreach ($img in $speImages.Names) {
+                $r = Get-IRRegistryValue -Hive LocalMachine -SubKey "$spe\$img"
+                if ($r.ErrorCode) { $keyErrors.Add(('{0} ({1})' -f $r.KeyPath, $r.ErrorCode)); continue }
+                foreach ($x in (ConvertTo-EAIfeoRow -RegistryResult $r -ImageName $img)) { $rows.Add($x) }
+            }
+        }
+
+        $partial = $keyErrors.Count -gt 0
+        $status = Resolve-IRItemStatus -Rows $rows.ToArray() -RequiredColumns @('KeyPath', 'ValueName') -PartialItem:$partial
+        $csv = Export-IRCsv -RelativePath $rel -Columns $cols -Rows $rows.ToArray() -Status $status
+        $reason = if ($partial) { 'Key not readable: ' + ($keyErrors -join ', ') } else { '' }
+        @{ Status = $status; RecordCount = $csv.RecordCount; Reason = $reason; OutputFile = $rel }
+    }
+}
+
+#endregion
+
 <#
 .SYNOPSIS
     20번 모듈 진입 함수. FR-04 이벤트 및 자동 실행 항목을 순서대로 수집한다.
@@ -788,4 +873,5 @@ function Invoke-IRModule {
     Invoke-EAStartupFolderCollection -UserInfo $userInfo
     Invoke-EAWinlogonCollection -UserInfo $userInfo
     Invoke-EAWmiSubscriptionCollection
+    Invoke-EAIfeoCollection
 }
