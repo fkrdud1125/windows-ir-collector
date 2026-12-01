@@ -87,6 +87,23 @@ function Get-IRMemoryFileSize {
     return [long]0
 }
 
+# 목적: WinPmem 출력의 메모리 구간 목록("Start 0x... - Length 0x...")에서 기대 이미지 크기를 구한다.
+#       raw 이미지는 주소 0부터 마지막 구간 끝까지 채우므로 기대 크기 = 구간 끝 주소(Start+Length)의 최댓값.
+# 입력: 도구 출력 문자열. 출력: [long] 기대 크기(구간 목록이 없으면 0).
+function Get-IRMemoryExpectedSize {
+    [CmdletBinding()]
+    [OutputType([long])]
+    param(
+        [AllowEmptyString()][string]$ToolOutput = ''
+    )
+    $max = [long]0
+    foreach ($m in [regex]::Matches($ToolOutput, 'Start 0x([0-9A-Fa-f]+) - Length 0x([0-9A-Fa-f]+)')) {
+        $end = [Convert]::ToInt64($m.Groups[1].Value, 16) + [Convert]::ToInt64($m.Groups[2].Value, 16)
+        if ($end -gt $max) { $max = $end }
+    }
+    return $max
+}
+
 # 목적: docs/output-structure.md 규격(9개 키)에 맞는 memory_meta.json 객체를 생성한다.
 # 입력: 도구명·버전, 이미지 형식, 시작·종료 UTC 시각, 완료 여부, 파일명, 파일 크기, 물리 메모리 크기.
 # 출력: PSCustomObject.
@@ -153,7 +170,6 @@ function Invoke-IRMemory {
         $imageRelPath = '30_memory\memory.raw'
         $metaRelPath = '30_memory\memory_meta.json'
         $toolOutputRelPath = '30_memory\winpmem_output.json'
-        $minImageRatio = 0.9
         $spaceMarginBytes = [long]2GB   # raw 이미지 = RAM + 장치 예약 구간(시험: RAM 4.0GB → 5GiB)
         $startTime = Get-IRUtcNow
 
@@ -276,51 +292,46 @@ function Invoke-IRMemory {
         $reason = ''
         $outputFile = ''
 
+        # 시간 초과면 도구 메시지(시간 초과 안내), 아니면 종료 코드를 Reason 앞머리로 쓴다.
+        $exitText = if ($toolResult.TimedOut) { [string]$toolResult.Message } else { ('{0} exit={1}' -f $toolName, $toolResult.ExitCode) }
+
         if (-not $toolResult.Executed) {
             $status = if ($toolResult.ErrorCode -eq 'NotSupported') { 'UNSUPPORTED' } else { 'FAILED' }
             $reason = [string]$toolResult.Message
         }
-        elseif ($toolResult.TimedOut) {
-            if ($fileSize -gt 0) {
-                $status = 'PARTIAL'
-                $recordCount = 1
-                $outputFile = $imageRelPath
-                $reason = ('{0} (중단본 {1:N0} bytes)' -f $toolResult.Message, $fileSize)
-            }
-            else {
-                $status = 'FAILED'
-                $reason = ('{0} (이미지 파일 미생성)' -f $toolResult.Message)
-            }
-        }
-        elseif ($null -eq $toolResult.ExitCode -or $toolResult.ExitCode -ne 0) {
-            if ($fileSize -gt 0) {
-                $status = 'PARTIAL'
-                $recordCount = 1
-                $outputFile = $imageRelPath
-                $reason = ('{0} exit={1} (중단본 {2:N0} bytes, 출력: {3})' -f $toolName, $toolResult.ExitCode, $fileSize, $toolOutputRelPath)
-            }
-            else {
-                $status = 'FAILED'
-                $reason = ('{0} exit={1} (이미지 파일 미생성, 출력: {2})' -f $toolName, $toolResult.ExitCode, $toolOutputRelPath)
-            }
-        }
         elseif ($fileSize -le 0) {
             $status = 'FAILED'
-            $reason = ('{0} exit=0이나 이미지 파일이 생성되지 않았습니다(백신 격리 또는 드라이버 로드 실패 가능).' -f $toolName)
-        }
-        elseif ($ramBytes -gt 0 -and $fileSize -lt [long]([math]::Floor($ramBytes * $minImageRatio))) {
-            $minExpected = [long]([math]::Floor($ramBytes * $minImageRatio))
-            $status = 'PARTIAL'
-            $recordCount = 1
-            $outputFile = $imageRelPath
-            $reason = ('이미지 크기 부족: {0:N0} bytes < 기대 최소 {1:N0} bytes (물리 메모리 {2:N0} bytes의 90%)' -f $fileSize, $minExpected, $ramBytes)
+            $reason = ('{0}, 이미지 파일 미생성(백신 격리 또는 드라이버 로드 실패 가능, 출력: {1})' -f $exitText, $toolOutputRelPath)
         }
         else {
-            $status = 'SUCCESS'
-            $completed = $true
             $recordCount = 1
             $outputFile = $imageRelPath
-            $reason = ''
+            # 기대 크기: 도구가 보고한 메모리 구간의 끝 주소. 구간 목록을 못 읽으면 RAM 크기를 대체 기준으로 쓴다.
+            $expectedBytes = Get-IRMemoryExpectedSize -ToolOutput ([string]$toolResult.StdOut + "`n" + [string]$toolResult.StdErr)
+            $basis = 'memory ranges'
+            if ($expectedBytes -le 0) {
+                $expectedBytes = $ramBytes
+                $basis = 'physical memory, 구간 목록 없음'
+            }
+            $sizeText = ('size {0:N0} / expected {1:N0} bytes ({2})' -f $fileSize, $expectedBytes, $basis)
+
+            if ($toolResult.TimedOut) {
+                $status = 'PARTIAL'
+                $reason = ('{0}, 중단본, {1}' -f $exitText, $sizeText)
+            }
+            elseif ($toolResult.ExitCode -ne 0) {
+                # exit≠0의 의미(성공 시 1 반환 여부)를 확인하기 전까지는 크기가 맞아도 미완료로 둔다.
+                $status = 'PARTIAL'
+                $reason = ('{0}, {1} (출력: {2})' -f $exitText, $sizeText, $toolOutputRelPath)
+            }
+            elseif ($expectedBytes -le 0 -or $fileSize -lt $expectedBytes) {
+                $status = 'PARTIAL'
+                $reason = ('이미지 크기 부족 또는 확인 불가: {0}' -f $sizeText)
+            }
+            else {
+                $status = 'SUCCESS'
+                $completed = $true
+            }
         }
 
         # 9) 최종 memory_meta.json 저장
