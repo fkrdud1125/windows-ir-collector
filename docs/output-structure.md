@@ -5,6 +5,8 @@
 ```
 <사건번호>_<PC명>_<YYYYMMDDTHHMMSSZ>\
 │
+├─ .ir-run-id                                       동시 실행 방지용 RunId 표식 (해시 포함)
+│
 ├─ 00_case\                                          FR-01
 │   └─ system.json                                   사건 번호, 실행 ID, 호스트명, 에디션·버전·빌드,
 │                                                    부팅 시각, 수집 시작·종료 시각(UTC+현지), 시간대,
@@ -21,13 +23,20 @@
 │   ├─ smb_sessions.csv
 │   ├─ smb_shares.csv
 │   ├─ smb_open_files.csv
-│   └─ netbios_cache.csv
+│   ├─ netbios_cache.csv
+│   ├─ netstat.txt
+│   ├─ tasklist.txt
+│   └─ get_process.txt
 │
 ├─ 20_event_autorun\                                 FR-04
 │   ├─ evtx\
 │   │   ├─ System.evtx
 │   │   ├─ Security.evtx
 │   │   ├─ Application.evtx
+│   │   ├─ Microsoft-Windows-Sysmon%4Operational.evtx
+│   │   ├─ Directory Service.evtx                     DC 전용
+│   │   ├─ DNS Server.evtx                            DC: DNS 서비스 존재 시
+│   │   ├─ DFS Replication.evtx                       DC: DFSR 서비스 존재 시
 │   │   ├─ Microsoft-Windows-Windows Defender%4Operational.evtx
 │   │   ├─ Windows PowerShell.evtx
 │   │   ├─ Microsoft-Windows-PowerShell%4Operational.evtx
@@ -70,7 +79,7 @@
 │   ├─ system\
 │   │   ├─ prefetch\                                 *.pf (원본 이름 그대로)
 │   │   ├─ pca\                                      PcaAppLaunchDic.txt, PcaGeneralDb0.txt, PcaGeneralDb1.txt
-│   │   │                                            (22H2 미만 빌드는 미지원으로 기록)
+│   │   │                                            (실제 폴더 우선; 없고 build < 22621이면 미지원, 그 외 미존재 기록)
 │   │   ├─ amcache\                                  Amcache.hve, Amcache.hve.LOG1, Amcache.hve.LOG2
 │   │   ├─ srum\                                     SRUDB.dat (+ 같은 폴더의 로그 파일)
 │   │   ├─ usb\                                      setupapi.dev.log
@@ -90,15 +99,22 @@
 │       └─ zone_identifier.csv                       탐색 범위: collect.json 지정 폴더
 │                                                    (기본: Downloads, Desktop, Documents)
 │
-├─ 30_memory\                                        FR-03 (메모리 수집 도구 미정)
-│   ├─ <이미지 파일>                                  파일 이름·형식은 도구 확정 후 정함
+├─ 23_scenario_artifacts\                            FR-07 (PC/DC)
+│   ├─ scenario_files.csv                            파일 메타데이터·사본 SHA-256·MOTW 상태
+│   ├─ <대상명>\<사용자폴더 또는 machine>\<상대경로>    확보한 원본 내용의 사본
+│   └─ _motw\<대상명>\<사용자폴더 또는 machine>\
+│       └─ <상대경로>.Zone.Identifier                 ADS를 독립 바이트 파일로 저장
+│
+├─ 30_memory\                                        FR-03 (Default만; PC/DC는 VMware 별도 획득)
+│   ├─ memory.raw                                    Default에서 WinPmem으로 확보한 이미지
 │   └─ memory_meta.json                              도구·버전·형식·시작/종료 시각·완료 여부
 │
 └─ 80_report\
     ├─ collection_log.csv                            항목·출처·시작/종료 시각·상태·사유·결과 파일
     ├─ acquisition.csv                               원본 위치·원래 이름·취득 방식(Method: RawCopy, RegSave, FileCopy, WevtutilExport, Query)
     │                                                메모리 도구용 Method 값은 도구 확정 후 추가
-    └─ summary.txt                                   맨 위: 개발용 설정으로 꺼진 모듈, 사전 점검 경고
+    ├─ evidence_hashes.csv                           모든 최종 파일의 SHA-256 (목록 자신 제외)
+    └─ summary.txt                                   사건·메모리 정책, 개발용 설정으로 꺼진 모듈, 사전 점검 경고
                                                      이어서: 상태별 건수, 실패·부분 수집 항목 요약
 ```
 
@@ -196,7 +212,7 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 | SUCCESS | 조회 성공, 결과 있음. 필수 열은 모두 채움(Restricted로 비운 것은 허용) | 보호 프로세스의 경로를 Restricted로 비움 |
 | EMPTY | 조회 성공, 결과 0건 | SMB 세션 조회 성공, 접속 세션 없음 |
 | ABSENT | 수집 대상 자체가 없음 | Firefox 미설치 |
-| UNSUPPORTED | 이 환경에서 기능 자체를 지원하지 않음 | 22H2 미만 빌드의 PCA |
+| UNSUPPORTED | 이 환경에서 기능 자체를 지원하지 않음 | 폴더가 없고 build < 22621인 PCA |
 | PARTIAL | 아래 중 하나에 해당하는 경우 | |
 | | 예상하지 못한 오류로 필수 열이 빈 행이 있음 | 일반 프로세스의 Name을 QueryFailed로 못 읽음 |
 | | 항목 단위로 일부만 확보함 | 대상 파일 10개 중 7개만 복사 |
@@ -485,7 +501,7 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 "FR-04","Microsoft-Windows-WMI-Activity/Operational","Microsoft-Windows-WMI-Activity%4Operational.evtx","20_event_autorun\evtx\Microsoft-Windows-WMI-Activity%4Operational.evtx","WevtutilExport","SUCCESS","2026-12-01T02:38:02.000Z"
 ```
 
-- `Method`: `RawCopy`, `RegSave`, `FileCopy`, `WevtutilExport`, `Query` 중 하나. 메모리 수집 도구용 값은 도구가 정해지면 추가한다.
+- `Method`: `RawCopy`, `RegSave`, `FileCopy`, `WevtutilExport`, `Query` 중 하나. Default 메모리 도구용 값은 `WinPmem`이다.
 - 실제로 복사·내보낸 파일만 기록한다. 원래 없을 수 있는 보조 파일(-wal, -journal, .LOG1, .LOG2)이 없으면 기록하지 않는다.
 - acquisition의 Status는 파일 확보 결과이며, 항목 상태와 다를 수 있다. 예: 0건 EVTX는 collection_log EMPTY, acquisition SUCCESS
 
@@ -508,7 +524,7 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 
 `_Local` 값은 오프셋을 포함한다(예: `2026-12-01T11:30:00.000+09:00`).
 
-**30_memory\\memory_meta.json** (메모리 수집 도구 미정. 키 구성은 도구와 무관하게 유지)
+**30_memory\\memory_meta.json** (Default WinPmem만. 키 구성은 도구와 무관하게 유지)
 
 | 키 | 내용 |
 |---|---|
@@ -519,3 +535,43 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 | `OutputFile` | 이미지 파일 이름 |
 | `FileSizeBytes` | 이미지 크기 |
 | `PhysicalMemoryBytes` | 실제 RAM 크기. FileSizeBytes와 비교해 이미지가 잘렸는지 확인하는 기준 |
+
+
+## SkyLogis 적용 확장 (1.1.0-skylogis)
+
+기존 CSV 열, 여섯 상태, UTC ISO 8601과 BOM 규칙은 유지한다. 위 트리는 확보 가능한 산출물의 명세이며 미존재/실패/제외 파일은 항상 생기는 것이 아니다. PC/DC에서는 30_memory가 생성되지 않으며 VMware 완료를 추정하지 않는다. 기존 WinPmem 이미지는 Default의 memory.raw이고 실제 도구 Method는 WinPmem이다.
+
+### 설정 및 역할
+
+- collect.json은 공통/기존 Windows 11 설정이다. collect-pc.json/collect-dc.json의 객체는 재귀 병합하며 EventChannels 및 RequiredEvidence는 추가/중복 제거한다. 나머지 배열은 교체한다.
+- PC/DC는 모듈 23을 켜고 30을 끈다. 실행 인터페이스의 -Profile은 내부 CollectionProfile 매개변수 별칭이다.
+- 결과는 기존 `<CaseId>_<HostName>_<UTC>` 구조이며 기존 폴더 재사용 금지, `.ir-run-id` CreateNew로 동시 실행을 차단한다. 표식은 사건 결과의 일부로 유지/해시한다.
+- 임시 컴파일/도구 작업 디렉터리는 결과의 `80_report/runtime`으로 지정하고 최종 해시 전에 삭제한다. 정리 실패 시 PARTIAL로 남기며 남은 파일도 해시한다. 수집기 폴더에 결과/캐시를 의도적으로 기록하지 않는다. Windows/PowerShell 자체의 시스템 흔적 발생은 피할 수 없다.
+
+### 사건 정보 추가 필드
+
+system.json에 Operator, HostRole, Profile, CollectEnd_UTC/Local, ToolPrechecks, MemoryAcquisition, RequiredEvidence, MetadataWarnings를 추가한다. 기존 Tools는 실제 도구 사용/검증 목록이고 ToolPrechecks는 사전 점검 결과이다. 외부 VMware 계획은 `ExternalPlanned=true, ExternalVerified=false, Completed=false`이며 획득 완료의 증거가 아니다. 도구 실행 실패/공간 부족/옵션 제외는 Reason과 collection_log에서 구분한다.
+
+### 시나리오 파일 CSV
+
+`scenario_files.csv`의 열 순서:
+
+```text
+Target,UserName,SourcePath,OutputFile,FileName,SizeBytes,CreationTime_UTC,LastWriteTime_UTC,AcquiredTime_UTC,SHA256,Status,ZoneIdentifierFile,ZoneIdentifierStatus,ObservedTime_UTC,ErrorReason
+```
+
+SizeBytes와 생성/수정 시각은 복사 전 열거 시점의 원본 메타데이터이다. SHA256은 확보 사본의 바이트를 대상으로 한다. 라이브 원본이 변경되면 최종 사본 크기는 evidence_hashes.csv를 따른다. 파일 실패도 행으로 남기며 탐색/루트 접근 실패와 상한 초과는 collection_log에서 확인한다. Zone.Identifier는 `_motw` 아래 별도 파일로 보존하여 HGFS의 ADS 지원에 의존하지 않는다. 원본 ADS 없음은 ABSENT이며 다른 읽기 오류는 FAILED이다. 파일·탐색·깊이·용량 상한은 각 대상/사용자에 적용된다. 시나리오의 bounded copy는 RawCopy로 우회하지 않는다. 기존 NTFS/활동 파일의 복사·잠금 우회 기능은 유지한다.
+
+### 최종 증거 해시
+
+`80_report/evidence_hashes.csv`는 공통 데이터 suffix가 없는 독립 보고서 스키마이다.
+
+```text
+EvidenceId,CaseId,HostName,Operator,SourcePath,OutputFile,SizeBytes,SHA256,HashTime_UTC,Status
+```
+
+EvidenceId는 날짜/호스트/RunId 임의 부분/일련번호로 구성한다. SourcePath는 acquisition에 있는 원본 경로이며 조회/보고서 등 생성 파일은 `Generated:<상대경로>`이다. Export EVTX와 라이브 파일 사본의 원본 해시를 계산/비교했다고 주장하지 않는다. 출력 파일은 사건 루트 상대 경로, SHA256은 대문자 64자리, SizeBytes는 해시를 위해 연 사본 스트림 길이이다. 해시 실패는 FAILED와 빈 SHA256으로 남기고 종료 오류를 반환한다.
+
+최종화 순서는 사건 종료 정보 갱신 → summary/collection_log/acquisition 저장 → 로그 쓰기 봉인 → 모든 최종 파일 열거 및 SHA-256 → manifest 저장이다. manifest 자신은 제외하며 이후 대상 파일을 쓰지 않는다. 봉인 이후 로그 쓰기는 오류이다. manifest가 이미 있으면 재최종화를 거부한다. 호스트 독립 검증 및 manifest 별도 인수 기록은 [실행 안내서](실행안내서.md)를 따른다.
+
+필수 증거는 RequiredEvidence의 항목을 로그와 대조하여 COLLECTED/REVIEW/MISSING으로 표시한다. 일부 파일 확보는 폴더 전체나 특정 악성 파일의 확보를 보증하지 않는다. 이 요약은 침해 여부 판정이 아니다. 기존 개발용 모듈 제외와 프로젝트 메모리 정책 제외는 이유를 구분하고 계획 제외를 FAILED로 집계하지 않는다.

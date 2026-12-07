@@ -1,0 +1,84 @@
+{
+  "Output": {
+    "RequireNetworkPath": true
+  },
+  "Memory": {
+    "ExternalAcquisition": true,
+    "Reason": "Project policy: VMware memory-inclusive snapshot separately planned or acquired by operator; collector has not verified acquisition."
+  },
+  "Modules": {
+    "30_Memory": false,
+    "23_ScenarioArtifacts": true
+  },
+  "EventChannels": [
+    "Directory Service"
+  ],
+  "ConditionalEventChannels": [
+    {
+      "Channel": "DNS Server",
+      "Service": "DNS"
+    },
+    {
+      "Channel": "DFS Replication",
+      "Service": "DFSR"
+    }
+  ],
+  "ScenarioArtifacts": {
+    "Targets": [
+      {
+        "Name": "hmail_logs",
+        "Scope": "Machine",
+        "Path": "C:\\Program Files (x86)\\hMailServer\\Logs",
+        "Patterns": [
+          "*.log"
+        ],
+        "Recurse": false,
+        "Required": true,
+        "PathBasis": "onprem-servers-dc-db-api §1.4 confirmed log path"
+      },
+      {
+        "Name": "hmail_mailstore",
+        "Scope": "Machine",
+        "Path": "",
+        "Patterns": [
+          "*.eml"
+        ],
+        "Recurse": true,
+        "Required": true,
+        "PathBasis": "CONFIGURE: actual hMailServer Data location unconfirmed; do not assume default"
+      },
+      {
+        "Name": "finance",
+        "Scope": "Share",
+        "ShareName": "Finance",
+        "Path": "",
+        "Patterns": [
+          "*"
+        ],
+        "Recurse": true,
+        "Required": true,
+        "PathBasis": "D-38; resolve local Path via Get-SmbShare Finance on this DC"
+      },
+      {
+        "Name": "exfil_staging",
+        "Scope": "Machine",
+        "Path": "",
+        "Patterns": [
+          "*.zip",
+          "*.sql",
+          "*.csv"
+        ],
+        "Recurse": false,
+        "Required": true,
+        "PathBasis": "CONFIGURE: stage5 dump/archive staging path not specified by SSOT"
+      }
+    ]
+  },
+  "RequiredEvidence": [
+    "Directory Service",
+    "scenario:hmail_logs",
+    "scenario:hmail_mailstore",
+    "scenario:finance",
+    "scenario:exfil_staging"
+  ]
+}

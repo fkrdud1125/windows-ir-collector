@@ -1,0 +1,75 @@
+{
+  "Output": {
+    "RequireNetworkPath": true
+  },
+  "Memory": {
+    "ExternalAcquisition": true,
+    "Reason": "Project policy: VMware memory-inclusive snapshot separately planned or acquired by operator; collector has not verified acquisition."
+  },
+  "Modules": {
+    "30_Memory": false,
+    "23_ScenarioArtifacts": true
+  },
+  "ScenarioArtifacts": {
+    "Targets": [
+      {
+        "Name": "thunderbird",
+        "Scope": "User",
+        "Path": "AppData\\Roaming\\Thunderbird",
+        "Patterns": [
+          "*"
+        ],
+        "Recurse": true,
+        "Required": true,
+        "PathBasis": "Standard candidate; actual profile/mail redirection must be confirmed from profiles.ini/prefs.js"
+      },
+      {
+        "Name": "phishing_downloads",
+        "Scope": "User",
+        "Path": "Downloads",
+        "Patterns": [
+          "2025년 12월 결산 제출 패키지.zip",
+          "*.eml",
+          "*.SKYLOCK",
+          "README_SKYLOCK.txt",
+          "skylogis*.zip"
+        ],
+        "Recurse": true,
+        "Required": true,
+        "PathBasis": "D-03; stage2; redirected Downloads requires configuration"
+      },
+      {
+        "Name": "winrar_temp",
+        "Scope": "User",
+        "Path": "AppData\\Local\\Temp",
+        "Patterns": [
+          "*"
+        ],
+        "RelativePathPatterns": [
+          "Rar$DI*\\*",
+          "skylogis_stage2_marker.txt"
+        ],
+        "Recurse": true,
+        "Required": true,
+        "PathBasis": "stage2 §3/5; only matching extraction paths or marker"
+      },
+      {
+        "Name": "settlement",
+        "Scope": "User",
+        "Path": "Documents\\결산",
+        "Patterns": [
+          "*"
+        ],
+        "Recurse": true,
+        "Required": true,
+        "PathBasis": "onprem-workstation-sky-pc01 §5; includes .SKYLOCK and README_SKYLOCK.txt"
+      }
+    ]
+  },
+  "RequiredEvidence": [
+    "scenario:thunderbird",
+    "scenario:phishing_downloads",
+    "scenario:winrar_temp",
+    "scenario:settlement"
+  ]
+}

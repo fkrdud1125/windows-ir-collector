@@ -85,3 +85,34 @@ Get-ChildItem $ctx.OutputRoot -Recurse -File | Select-Object FullName, Length
     function Get-CimInstance { throw [UnauthorizedAccessException]'simulated' }   # 예: WMI 조회 실패
     Invoke-IRModule -Context $c } "$repo\modules\20_EventAutorun.ps1" $ctx
 ```
+
+## SkyLogis: 무해한 회귀 검증과 전체 진입점
+
+앞의 기존 흔적 생성기는 레지스트리/예약 작업 등 시험용 시스템 상태를 변경합니다. 이번 회귀 검증에서는 실행하지 않았습니다. 정상 시스템과 무해한 파일로 먼저 검증하려면 다음을 사용합니다.
+
+```powershell
+.\tests\Test-Static.ps1
+.\tests\Test-Core.ps1
+# 준비용 호스트에 PSScriptAnalyzer가 설치되어 있을 때만 실행
+.\tests\Test-Static.ps1 -CompatibilityAnalyzer
+```
+
+Test-Core는 tests/.work에만 짧은 텍스트/가상 메일·MOTW와 모의 도구 설정을 만들고 finally에서 정리합니다. 실제 수집기, 공격 코드, 외부 실행파일, 서비스/레지스트리 변경을 실행하지 않습니다. 역할/서비스/EVTX 응답과 시나리오 원본 루트 검사는 모의 처리하므로 실제 Windows 권한/ADS/HGFS 검증을 대신하지 않습니다. PSScriptAnalyzer는 선택적 개발 도구이며 수집기에 설치할 의존성이 아닙니다. 호환성 검사는 번들 Windows 17763 Desktop 5.1 카탈로그 대용입니다. 기존 tests/artifacts의 Registry provider 동적 매개변수(Type) 8건은 정적 카탈로그에 없어서 호환성 분석에서 제외하며, 구문 검사에는 포함합니다.
+
+전체 수집은 개별 모듈 시험 대신 메인에서 실행해야 사전 점검, 프로파일, 최종 보고서와 해시가 적용됩니다.
+
+```powershell
+.\Invoke-IRCollect.ps1 -Profile PC -CaseId 'LAB-PC-001' -Operator 'tester' `
+    -OutputPath '\\vmware-host\Shared Folders\IR-Evidence'
+# DC에서는 -Profile DC, CaseId LAB-DC-001 사용
+```
+
+승인 도구는 호스트 사전 준비 단계에서만 다운로드합니다. 기존 단독 모듈 시험은 Context가 있으나 사전 점검을 생략하는 개발용 경로입니다. 단독 시험 결과가 전체 수집 성공을 뜻하지 않습니다.
+
+호스트에서 최종 증거를 검증합니다.
+
+```powershell
+.\tests\Verify-Evidence.ps1 -Root 'D:\IR-Evidence\LAB-PC-001_SKY-PC01_<UTC>'
+```
+
+VM별 성공/예외 조건은 [acceptance.md](acceptance.md), 실행/경로 설정은 [실행 안내서](../docs/실행안내서.md)를 따릅니다. 인수 테스트에서 생성한 증거/민감정보는 저장소에 추가하지 않습니다.
