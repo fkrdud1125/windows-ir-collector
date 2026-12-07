@@ -98,10 +98,17 @@ try {
         $script:MockOS.ProductType=2;$script:MockOS.BuildNumber='20348';$script:MockCS.DomainRole=5;$script:MockNTDS=$true
         $r=Test-IRPrerequisite -OutputPath '' -Profile DC -Config $dcConfig
         if (-not @($r.Results | Where-Object {$_.Check -eq 'host_role' -and $_.Passed}).Count) {throw 'Mock DC role check failed.'}
+        $filesOnly=$dcConfig | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+        $filesOnly.Modules.'21_NtfsRegistry'=$false;$filesOnly.Modules.'22_Activity'=$false
+        $r=Test-IRPrerequisite -OutputPath '' -Profile DC -Config $filesOnly -ToolsConfig ([pscustomobject]@{Tools=@()}) -RepoRoot 'C:\collector'
+        if (@($r.Results | Where-Object {$_.Check -like 'tool_Raw*'}).Count) {throw 'Bounded file collection unnecessarily requires RawCopy.'}
+        $filesOnly.Modules.'21_NtfsRegistry'=$true
+        $r=Test-IRPrerequisite -OutputPath '' -Profile DC -Config $filesOnly -ToolsConfig ([pscustomobject]@{Tools=@()}) -RepoRoot 'C:\collector'
+        if (@($r.Results | Where-Object {$_.Check -like 'tool_Raw*' -and -not $_.Passed}).Count -ne 2) {throw 'NTFS RawCopy precheck removed.'}
         $mapped=Get-IRNetworkOutputPath 'Z:\한글 경로'
         if ($mapped -ne '\\vmware-host\Shared Folders\한글 경로') {throw 'Mapped output resolution failed.'}
     } $pc $dc
-    $script:assertions+=4
+    $script:assertions+=6
     # Tool integrity guards are exercised with harmless text, never executed.
     $approved=[pscustomobject]@{Tools=@([pscustomobject]@{Name='Mock';Role='RawFileCopy';FileName='원본 [메일] 파일.txt';Sha256=('0'*64);Version='test';Method='RawCopy';Arguments=@()})}
     Initialize-IRToolSet -ToolsConfig $approved -ToolsDir $work -WorkingDirectory $ctx.OutputRoot
@@ -124,13 +131,6 @@ try {
         Invoke-SCTarget -Target $target -User $null -Context $ctx -Limits $limits -Manifest $records
         Assert-True ($records.Count -eq 1 -and $records[0].Status -eq 'SUCCESS' -and $records[0].SHA256.Length -eq 64) 'Scenario copy/metadata/hash failed.'
         Assert-True ($records[0].ZoneIdentifierStatus -eq 'SUCCESS' -and [IO.File]::ReadAllText((Resolve-IROutputPath $records[0].ZoneIdentifierFile)) -match 'ZoneId=3') 'MOTW sidecar lost content.'
-        Assert-True ($ctx.ScenarioSources.Count -eq 1 -and $ctx.ScenarioSources[0].SourcePath -eq $scenarioRoot) 'Actual scenario source unit was not retained.'
-        . (Join-Path $repo 'modules\80_Report.ps1')
-        $condition=[pscustomobject]@{Name='actual_fixture';Kind='Scenario';Required=$true;Target='fixture';FileNames=@('*.txt');RequireMOTW=$true}
-        $acquired=@(Import-Csv -LiteralPath (Resolve-IROutputPath '80_report\acquisition.csv'))
-        $collectedLog=@(Import-Csv -LiteralPath (Resolve-IROutputPath '80_report\collection_log.csv'))
-        $actual=@(Get-IRScenarioConditionResult $ctx $condition $records.ToArray() $acquired $collectedLog)
-        Assert-True ($actual.Count -eq 1 -and $actual[0].Status -eq 'COLLECTED') 'Actual scenario copy/MOTW/acquisition did not satisfy bound condition.'
         $target.Name='size_bound';$limits.MaxFileBytes=1
         $records=New-Object System.Collections.Generic.List[object]
         Invoke-SCTarget -Target $target -User $null -Context $ctx -Limits $limits -Manifest $records

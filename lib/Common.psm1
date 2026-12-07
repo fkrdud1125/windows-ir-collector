@@ -19,7 +19,7 @@ $script:TargetUserLogged = $false
 $script:CommonColumns = @('ObservedTime_UTC', 'ErrorReason')
 $script:ErrorCodes = @('Restricted', 'AccessDenied', 'NotFound', 'SidNotResolved', 'QueryFailed', 'TargetAbsent', 'NotSupported')
 $script:ItemErrorCodes = @('AccessDenied', 'QueryFailed', 'TargetAbsent', 'NotSupported')
-$script:CollectRequiredKeys = @('Volumes', 'Users', 'Browsers', 'EventChannels', 'RecycleBin', 'ZoneIdentifier', 'PowerShellHistory', 'SetupApi', 'RegistryValues', 'Modules')
+$script:CollectRequiredKeys = @('Volumes', 'Users', 'Browsers', 'EventChannels', 'RecycleBin', 'ZoneIdentifier', 'PowerShellHistory', 'SetupApi', 'Modules')
 $script:Invariant = [Globalization.CultureInfo]::InvariantCulture
 
 #region 설정·컨텍스트
@@ -159,13 +159,12 @@ function New-IRContext {
         Profile       = $CollectionProfile
         HostRole      = $(if ($Precheck) { $Precheck.Environment.HostRole } else { 'Unknown' })
         Precheck      = $Precheck
-        ScriptVersion = '1.1.1-skylogis'
+        ScriptVersion = '1.2.0-skylogis'
         EndTime_UTC   = ''
         SystemInfo    = $null
         MemoryReason  = ''
         CollectionStatus = 'FAILED'
         ExitCode      = 1
-        ScenarioSources = (New-Object System.Collections.Generic.List[object])
         RequiredEvidence = @()
         DisabledModules = @()
         StartTime     = $start

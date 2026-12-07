@@ -46,9 +46,6 @@
   "SetupApi": {
     "IncludeRotated": true
   },
-  "RegistryValues": {
-    "Enabled": false
-  },
   "Modules": {
     "00_Case": true,
     "10_Volatile": true,

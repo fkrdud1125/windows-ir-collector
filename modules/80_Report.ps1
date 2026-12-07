@@ -35,7 +35,6 @@ function Get-IRRequiredEvidenceResult {
     $ntfs=@{'MFT.bin'='?:\$MFT';'LogFile.bin'='?:\$LogFile';'UsnJrnl_J.bin'='?:\$Extend\$UsnJrnl:$J';'UsnJrnl_Max.bin'='?:\$Extend\$UsnJrnl:$Max';'Secure_SDS.bin'='?:\$Secure:$SDS'}
     foreach ($name in @($Context.Config.RequiredEvidence)) {
         if ($ntfs.ContainsKey($name)) {$found=@($Log | Where-Object {$_.ItemId -eq 'FR-05' -and $_.Source -like $ntfs[$name]})}
-        elseif ($name -like 'scenario:*') {$found=@($Log | Where-Object {$_.ItemId -eq 'FR-07' -and $_.ItemName -eq $name})}
         elseif (@($Context.Config.EventChannels) -ccontains $name) {$found=@($Log | Where-Object {$_.ItemId -eq 'FR-04' -and $_.Source -ceq $name})}
         else {$found=@($Log | Where-Object {$_.ItemName -ceq $name -or ($_.OutputFile -and (Split-Path -Path $_.OutputFile -Leaf) -ceq $name)})}
         if (-not $found.Count) {ConvertTo-IREvidenceResult $name $true 'host' '' MISSING @() @() 'No matching collection target.';continue}
@@ -67,68 +66,22 @@ function Get-IRFileConditionResult {
         ConvertTo-IREvidenceResult $name $required $group.Name $group.Name $status $matched $usable ('Expected output='+$outputPattern+'; minimum files='+$minimum+'; minimum bytes='+$minBytes)
     }
 }
-# Scenario conditions bind filename/relative pattern and MOTW to the same target/user/source root.
-function Get-IRScenarioConditionResult {
-    param($Context,$Condition,[object[]]$ScenarioFiles,[object[]]$Acquisition,[object[]]$Log)
-    $name=[string]$Condition.Name;$required=[bool]$Condition.Required
-    $target=[string]$Condition.Target
-    $minimum=[int](Get-IRConditionSetting $Condition MinimumCount 1)
-    $minBytes=[long](Get-IRConditionSetting $Condition MinimumBytes 1)
-    $motw=[bool](Get-IRConditionSetting $Condition RequireMOTW $false)
-    $fileNames=@(Get-IRConditionSetting $Condition FileNames @('*'))
-    $relativePatterns=@(Get-IRConditionSetting $Condition RelativePatterns @('*'))
-    $subjects=@(Get-IRConditionSetting $Condition Subjects @())
-    if ($minimum -lt 1 -or $minBytes -lt 0 -or -not $fileNames.Count -or -not $relativePatterns.Count) {throw ('Invalid scenario evidence condition: '+$name)}
-    $units=@($Context.ScenarioSources | Where-Object {$_.Target -eq $target -and (-not $subjects.Count -or $_.Subject -in $subjects)})
-    foreach ($subject in $subjects) {
-        if (-not @($units | Where-Object {$_.Subject -eq $subject}).Count) {$units+=@([pscustomobject]@{Target=$target;Subject=$subject;SourcePath=''})}
-    }
-    if (-not $units.Count) {ConvertTo-IREvidenceResult $name $required $target '' MISSING @() @() 'Target was not attempted, no eligible profiles, or configured Subjects were not found.';return}
-    foreach ($unit in $units) {
-        $prefix='23_scenario_artifacts\'+$target+'\'+$unit.Subject+'\'
-        $matched=@($ScenarioFiles | Where-Object {
-            if ($_.Target -ne $target -or -not $unit.SourcePath -or -not $_.OutputFile.Replace('/','\').StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or -not $_.SourcePath.StartsWith($unit.SourcePath.TrimEnd('\','/')+'\',[StringComparison]::OrdinalIgnoreCase) -and -not $_.SourcePath.StartsWith($unit.SourcePath.TrimEnd('\','/')+'/',[StringComparison]::OrdinalIgnoreCase)) {return $false}
-            $file=$_;$relative=$_.SourcePath.Substring($unit.SourcePath.TrimEnd('\','/').Length+1).Replace('/','\')
-            $byName=@($fileNames | Where-Object {$file.FileName -like $_}).Count -gt 0
-            $byRelative=@($relativePatterns | Where-Object {$relative -like $_}).Count -gt 0
-            return $byName -and $byRelative
-        })
-        $usable=@($matched | Where-Object {
-            $file=$_
-            if ($file.Status -notin 'SUCCESS','PARTIAL' -or -not (Test-IREvidenceFile $Context $file.OutputFile $minBytes)) {return $false}
-            if (-not @($Acquisition | Where-Object {$_.ItemId -eq 'FR-07' -and $_.Status -eq 'SUCCESS' -and $_.SourcePath -ieq $file.SourcePath -and $_.OutputFile -ieq $file.OutputFile}).Count) {return $false}
-            if ($motw) {
-                if ($file.ZoneIdentifierStatus -ne 'SUCCESS' -or -not (Test-IREvidenceFile $Context $file.ZoneIdentifierFile 1)) {return $false}
-                if (-not @($Acquisition | Where-Object {$_.Status -eq 'SUCCESS' -and $_.SourcePath -ieq ($file.SourcePath+':Zone.Identifier') -and $_.OutputFile -ieq $file.ZoneIdentifierFile}).Count) {return $false}
-            }
-            return $true
-        } | Sort-Object OutputFile -Unique)
-        $targetLog=@($Log | Where-Object {$_.ItemId -eq 'FR-07' -and $_.ItemName -eq ('scenario:'+$target) -and $_.Source -eq ($target+':'+$unit.Subject)})
-        $status=if ($usable.Count -lt $minimum -or -not $targetLog.Count) {'MISSING'} elseif (@($usable | Where-Object {$_.Status -eq 'PARTIAL'}).Count -or @($targetLog | Where-Object {$_.Status -notin 'SUCCESS','EMPTY'}).Count) {'REVIEW'} else {'COLLECTED'}
-        ConvertTo-IREvidenceResult $name $required ($target+':'+$unit.Subject) $unit.SourcePath $status $matched $usable ('FileNames='+($fileNames -join '|')+'; relative='+($relativePatterns -join '|')+'; minimum files='+$minimum+'; MOTW='+$motw)
-    }
-}
-# Combine legacy and explicit conditions using existing acquisition/scenario CSVs.
+# Combine item requirements with source-bound acquired-file conditions.
 function Get-IREvidenceConditionResult {
     param($Context,[object[]]$Log)
     Get-IRRequiredEvidenceResult -Context $Context -Log $Log
     if (-not $Context.Config.PSObject.Properties['EvidenceConditions']) {return}
     $acquisition=@(Import-Csv -LiteralPath (Join-Path $Context.OutputRoot '80_report\acquisition.csv'))
-    $scenario=@();$manifest=Join-Path $Context.OutputRoot '23_scenario_artifacts\scenario_files.csv'
-    if ([IO.File]::Exists($manifest)) {$scenario=@(Import-Csv -LiteralPath $manifest)}
     $seen=@{}
     foreach ($condition in @($Context.Config.EvidenceConditions)) {
         if (-not $condition.Name -or $seen.ContainsKey($condition.Name)) {throw 'Evidence condition names must be nonempty and unique.'};$seen[$condition.Name]=$true
         if ($condition.Required -isnot [bool]) {throw ('Required must be a JSON boolean: '+$condition.Name)}
-        $fields=switch ($condition.Kind) {File {@('ItemId','LogItemPattern','OutputPattern')} Scenario {@('Target')} default {@()}}
+        if ($condition.Kind -ne 'File') {throw ('Unsupported evidence condition Kind: '+$condition.Kind)}
+        $fields=@('ItemId','LogItemPattern','OutputPattern')
         foreach ($field in $fields) {
             if (-not $condition.PSObject.Properties[$field] -or [string]::IsNullOrWhiteSpace([string]$condition.$field)) {throw ('Missing evidence setting '+$field+': '+$condition.Name)}
         }
-        switch ($condition.Kind) {
-            File {Get-IRFileConditionResult $Context $condition $Log $acquisition}
-            Scenario {Get-IRScenarioConditionResult $Context $condition $scenario $acquisition $Log}
-            default {throw ('Unsupported evidence condition Kind: '+$condition.Kind)}
-        }
+        Get-IRFileConditionResult $Context $condition $Log $acquisition
     }
 }
 # Collection status is frozen before hashing; finalization failure always overrides it at the entry point.

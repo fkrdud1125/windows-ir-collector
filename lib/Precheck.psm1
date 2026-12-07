@@ -127,7 +127,7 @@ function Test-IRPrerequisite {
     }
     if ($ToolsConfig -and $RepoRoot) {
         $roles=@()
-        if (-not $Config -or $Config.Modules.'21_NtfsRegistry' -or $Config.Modules.'22_Activity' -or $Config.Modules.'23_ScenarioArtifacts') { $roles+='RawFileCopy','RawFileCopyAllAttr' }
+        if (-not $Config -or $Config.Modules.'21_NtfsRegistry' -or $Config.Modules.'22_Activity') { $roles+='RawFileCopy','RawFileCopyAllAttr' }
         if ($memoryEnabled) {$roles+='MemoryAcquisition'}
         foreach ($role in $roles) {
             $start=Get-PrecheckUtcNow

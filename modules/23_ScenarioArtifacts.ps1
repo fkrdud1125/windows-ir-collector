@@ -2,14 +2,14 @@
 # Bounded evidence copying only. Collected files, mail preferences and attachments are never executed.
 Set-StrictMode -Version 2.0
 
-# Reject reparse points in any component, volume roots and overlap with collector/output.
+# Reject drive roots, remote sources, reparse points and overlap with collector/output.
 function Test-SCSourceRoot {
     param([string]$Path,[pscustomobject]$Context)
-    if (-not [IO.Path]::IsPathRooted($Path) -or $Path -notmatch '^[A-Za-z]:\\.+' -or $Path.TrimEnd('\') -eq [IO.Path]::GetPathRoot($Path).TrimEnd('\')) { throw 'Scenario root must be a bounded local absolute folder, not a volume root or remote share.' }
+    if (-not [IO.Path]::IsPathRooted($Path) -or $Path -notmatch '^[A-Za-z]:\\.+' -or $Path.TrimEnd('\') -eq [IO.Path]::GetPathRoot($Path).TrimEnd('\')) {throw 'Configured source must be a bounded local absolute folder, not a volume root or remote share.'}
     $full=[IO.Path]::GetFullPath($Path).TrimEnd('\')
     foreach ($excluded in @($Context.OutputRoot,$Context.RepoRoot)) {
         $excluded=[IO.Path]::GetFullPath($excluded).TrimEnd('\')
-        if ($full -ieq $excluded -or $full.StartsWith($excluded+'\',[StringComparison]::OrdinalIgnoreCase) -or $excluded.StartsWith($full+'\',[StringComparison]::OrdinalIgnoreCase)) {throw 'Scenario source overlaps collector or output.'}
+        if ($full -ieq $excluded -or $full.StartsWith($excluded+'\',[StringComparison]::OrdinalIgnoreCase) -or $excluded.StartsWith($full+'\',[StringComparison]::OrdinalIgnoreCase)) {throw 'Source overlaps collector or output.'}
     }
     $probe=$full
     while ($probe) {
@@ -21,7 +21,7 @@ function Test-SCSourceRoot {
     return $full
 }
 
-# Limits bound traversal as well as matching files. No junctions/symlinks are followed.
+# Bound traversal and matching files. Do not follow junctions/symlinks or hide incomplete coverage.
 function Get-SCFileSet {
     param([string]$Root,$Target,$Limits)
     $files=New-Object System.Collections.Generic.List[object];$problems=New-Object System.Collections.Generic.List[string]
@@ -45,12 +45,6 @@ function Get-SCFileSet {
                 $matched=$false
                 foreach ($pattern in @($Target.Patterns)) {if ($entry.Name -like $pattern) {$matched=$true;break}}
                 if (-not $matched) {continue}
-                $relative=(ConvertFrom-IRLongPath $entry.FullName).Substring($Root.Length+1)
-                if ($Target.PSObject.Properties['RelativePathPatterns']) {
-                    $relativeMatched=$false
-                    foreach ($pattern in @($Target.RelativePathPatterns)) {if ($relative -like $pattern) {$relativeMatched=$true;break}}
-                    if (-not $relativeMatched) {continue}
-                }
                 if ($files.Count -ge [int]$Limits.MaxFiles) {$truncated=$true;break}
                 $files.Add($entry)
             }
@@ -73,7 +67,7 @@ function Copy-SCZoneIdentifier {
 function Get-SCThunderbirdWarning {
     param([string]$Root)
     $ini=Join-Path $Root 'profiles.ini'
-    if (-not [IO.File]::Exists($ini)) {return 'Thunderbird profiles.ini absent; confirm actual profile and offline mail synchronization.'}
+    if (-not [IO.File]::Exists($ini)) {return 'Thunderbird profiles.ini absent; no configured profile inferred.'}
     $text=[IO.File]::ReadAllText($ini)
     $warnings=New-Object System.Collections.Generic.List[string]
     foreach ($section in [regex]::Split($text,'(?m)^\[')) {
@@ -92,6 +86,7 @@ function Get-SCThunderbirdWarning {
 
 # One target/user unit, reusing shared copy/log/CSV functions.
 function Invoke-SCTarget {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter','Context',Justification='Consumed by synchronous source-root validation closure.')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter','Limits',Justification='Consumed by synchronous collection closure.')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter','Manifest',Justification='Consumed by synchronous collection closure.')]
     [CmdletBinding()]
@@ -99,10 +94,8 @@ function Invoke-SCTarget {
     $targetName=[string]$Target.Name
     $source='';$label='machine'
     if ($User) {$label=$User.FolderName}
-    $unit=[pscustomobject]@{Target=$targetName;Subject=$label;SourcePath=''}
-    $Context.ScenarioSources.Add($unit)
     Invoke-IRCollectionItem -ItemId 'FR-07' -ItemName ('scenario:'+$targetName) -Source ($targetName+':'+$label) -ScriptBlock {
-        if ($targetName -notmatch '^[A-Za-z0-9_-]+$') {throw 'Scenario target Name must contain only letters, numbers, underscore or hyphen.'}
+        if ($targetName -notmatch '^[A-Za-z0-9_-]+$') {throw 'Configured target Name must contain only letters, numbers, underscore or hyphen.'}
         switch ([string]$Target.Scope) {
             'User' {
                 if ([IO.Path]::IsPathRooted([string]$Target.Path) -or @([string]$Target.Path -split '[\\/]') -contains '..') {throw 'User target Path must be relative to the actual profile.'}
@@ -113,9 +106,8 @@ function Invoke-SCTarget {
                 if ($shares.Count -ne 1) {throw 'Expected exactly one local share.'};$source=[string]$shares[0].Path
             }
             'Machine' {$source=[Environment]::ExpandEnvironmentVariables([string]$Target.Path)}
-            default {throw 'Scenario Scope must be User, Machine or Share.'}
+            default {throw 'Configured Scope must be User, Machine or Share.'}
         }
-        $unit.SourcePath=$source
         if ([string]::IsNullOrWhiteSpace($source)) {return @{Status='UNSUPPORTED';RecordCount=0;Reason=('NotSupported: configure verified path. '+[string]$Target.PathBasis)}}
         try {$source=Test-SCSourceRoot -Path $source -Context $Context}
         catch {
@@ -123,14 +115,13 @@ function Invoke-SCTarget {
             if ($code -eq 'NotFound') {return @{Status='ABSENT';RecordCount=0;Reason=('TargetAbsent: '+$source)}}
             throw
         }
-        $unit.SourcePath=$source
         $set=Get-SCFileSet -Root $source -Target $Target -Limits $Limits
         $issues=New-Object System.Collections.Generic.List[string]
         foreach ($problem in $set.Problems) {$issues.Add($problem)}
         $copied=0;[long]$bytes=0
         foreach ($file in $set.Files) {
             $sourceFile=ConvertFrom-IRLongPath $file.FullName
-            $relative=$sourceFile.Substring($source.Length+1)
+            $relative=$sourceFile.Substring($source.TrimEnd('\','/').Length+1)
             $destination=Join-Path ('23_scenario_artifacts\{0}\{1}' -f $targetName,$label) $relative
             $row=[ordered]@{Target=$targetName;UserName=$(if ($User) {$User.UserName} else {''});SourcePath=$sourceFile;OutputFile=$destination
                 FileName=$file.Name;SizeBytes=$file.Length;CreationTime_UTC=(ConvertTo-IRUtcString $file.CreationTimeUtc);LastWriteTime_UTC=(ConvertTo-IRUtcString $file.LastWriteTimeUtc)
@@ -163,7 +154,7 @@ function Invoke-SCTarget {
         if ($targetName -eq 'thunderbird') {
             $mailWarning=Get-SCThunderbirdWarning -Root $source
             $note+='; '+$mailWarning
-            if ($mailWarning -match 'External Thunderbird|profiles.ini absent') {$issues.Add($mailWarning)}
+            if ($mailWarning -match 'External Thunderbird') {$issues.Add($mailWarning)}
         }
         $status=if ($issues.Count -and $copied) {'PARTIAL'} elseif ($issues.Count) {'FAILED'} elseif ($copied) {'SUCCESS'} else {'EMPTY'}
         @{Status=$status;RecordCount=$copied;Reason=($note+' / '+(($issues | Select-Object -First 10) -join ' / '));OutputFile=$(if ($copied) {'23_scenario_artifacts\'+$targetName+'\'+$label} else {''})}
@@ -173,7 +164,7 @@ function Invoke-IRModule {
     [CmdletBinding()]
     param([Parameter(Mandatory=$true)][pscustomobject]$Context)
     $settings=$Context.Config.ScenarioArtifacts
-    foreach ($key in 'MaxFiles','MaxScannedEntries','MaxDepth','MaxFileBytes','MaxTotalBytes') {if ([long]$settings.$key -le 0) {throw ('Scenario bound must be positive: '+$key)}}
+    foreach ($key in 'MaxFiles','MaxScannedEntries','MaxDepth','MaxFileBytes','MaxTotalBytes') {if ([long]$settings.$key -le 0) {throw ('Configured bound must be positive: '+$key)}}
     $manifest=New-Object System.Collections.Generic.List[object]
     $users=@()
     if (@($settings.Targets | Where-Object {$_.Scope -eq 'User'}).Count) {$users=@(Get-IRTargetUser -ErrorAction Stop)}
@@ -186,7 +177,7 @@ function Invoke-IRModule {
             foreach ($user in $users) {Invoke-SCTarget -Target $target -User $user -Context $Context -Limits $settings -Manifest $manifest}
         } else {Invoke-SCTarget -Target $target -User $null -Context $Context -Limits $settings -Manifest $manifest}
     }
-    Invoke-IRCollectionItem -ItemId 'FR-07' -ItemName 'scenario_manifest' -Source 'Configured scenario files' -ScriptBlock {
+    Invoke-IRCollectionItem -ItemId 'FR-07' -ItemName 'scenario_manifest' -Source 'Configured system files' -ScriptBlock {
         $status=if ($manifest.Count) {'SUCCESS'} else {'EMPTY'}
         $csv=Export-IRCsv -RelativePath '23_scenario_artifacts\scenario_files.csv' -Columns @('Target','UserName','SourcePath','OutputFile','FileName','SizeBytes','CreationTime_UTC','LastWriteTime_UTC','AcquiredTime_UTC','SHA256','Status','ZoneIdentifierFile','ZoneIdentifierStatus') -Rows $manifest.ToArray() -Status $status
         @{Status=$status;RecordCount=$csv.RecordCount;OutputFile='23_scenario_artifacts\scenario_files.csv'}

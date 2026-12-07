@@ -9,9 +9,9 @@
 1. 정상 상태의 격리된 시험 VM을 사용한다. PC는 SKY-PC01(19045), DC는 AD DS/DNS가 구성된 SKY-DC01(20348)이어야 한다. 빌드/역할/시간/타임존/VMware Tools 버전을 기록한다.
 2. 필요하면 먼저 메모리 포함 VMware 스냅샷과 디스크 체인을 별도 보존하고 호스트에서 해시한다. 수집 결과의 ExternalVerified=false를 임의로 true로 수정하지 않는다.
 3. 수집기 읽기 전용 공유와 결과 쓰기 공유를 분리한다. 결과 경로에 한글/공백을 포함하고 호스트 여유 공간과 대용량 파일 지원을 확인한다. 관리자 창에서 UNC를 직접 확인한다. 도구는 호스트에서 사전 준비·해시 검증한다.
-4. 원본 경로가 불명확한 메일/덤프/리디렉션 폴더는 실제 위치를 확인하여 설정한다. 확인하지 못하면 빈 값/누락을 유지한다.
-5. `Test-Static.ps1`, `Test-Core.ps1`을 **Windows PowerShell 5.1**에서도 실행한다. 쓰기 가능한 시험용 수집기 사본에서만 Test-Core를 실행한다(tests/.work 사용). 실제 수집은 읽기 전용 사본으로 실행한다.
-6. PC/Finance의 시험 자료는 운영 증거와 분리된 정상 문서·일반 텍스트만 사용한다. `.SKYLOCK`은 무해한 텍스트의 이름으로만 만들고 암호화/랜섬웨어/공격은 실행하지 않는다. 필요하다면 기존 tests/에만 작성된 시험 생성 스크립트를 검토한 후 사용한다. 이번 추가 회귀 스크립트 자체는 운영 사용자 폴더를 변경하지 않는다.
+4. 메일/사용자 폴더의 실제 리디렉션은 확인한 경로만 설정한다. 공격 파일의 위치나 이름을 미리 입력하지 않는다.
+5. `Test-Static.ps1`, `Test-Core.ps1`, `Test-RequiredEvidence.ps1`, `Test-SystemScope.ps1`, `Test-RunStatus.ps1`을 **Windows PowerShell 5.1**에서도 실행한다. 쓰기 가능한 시험용 수집기 사본에서만 Test-Core를 실행한다(tests/.work 사용). 실제 수집은 읽기 전용 사본으로 실행한다.
+6. PC/Finance의 시험 자료는 운영 증거와 분리한 정상 문서·일반 텍스트로 준비한다. 파일 이름과 확장자를 임의로 정하며 공격 코드·암호화·실제 자료 전송은 실행하지 않는다. 시험 생성·정리는 격리된 시험 사본에서만 한다.
 
 ## 업무 PC: Windows 10 22H2
 
@@ -27,7 +27,7 @@
 | NTFS | 승인 RawCopy가 C:의 MFT/LogFile/USN J·Max/SDS를 직접 UNC에 확보. 각 실패 사유 확인. 결과 볼륨은 대상에서 제외 |
 | 레지스트리 | 시스템 5개 하이브 및 실제 로컬/도메인 사용자 NTUSER/UsrClass와 존재하는 로그 확보. 잠금/RegSave 대체는 로그에서 구별 |
 | 활동 | Prefetch/Amcache/SRUM/LNK/JumpList/브라우저/휴지통/MOTW가 존재 여부에 맞는 상태. PCA는 폴더 존재 기준 |
-| 시나리오 | Thunderbird mbox/Maildir/profile 설정, 지정 피싱 ZIP/추출 Temp/결산의 무해한 파일이 설정 범위 내 복사됨. 다른 Temp 파일은 복사하지 않음 |
+| 시스템 파일 | Thunderbird·Downloads·Temp·Documents의 임의 이름 파일을 상한 내 복사. 다른 확장자·빈 파일도 포함. 특정 피해 하위 폴더를 요구하지 않음 |
 | MOTW | 시험 파일의 Zone.Identifier 원문이 _motw의 별도 파일에 있음. ADS 없는 파일은 ABSENT, 거부는 FAILED |
 | 보고/무결성 | 사건/담당자/OS/시간/프로파일 정확. 메모리 계획 제외는 UNSUPPORTED, VMware 미검증 false 유지. 필수 누락 표시. 호스트 Verify-Evidence 통과 |
 
@@ -47,9 +47,9 @@ PC 공통 항목 외에 다음을 확인한다.
 | 이벤트 | Directory Service 전체 EVTX, DNS 서비스 존재 시 DNS Server, DFSR 존재 시 DFS Replication. 서비스 없음은 UNSUPPORTED 후 계속 |
 | SMB/사용자 | 세션/공유/열린 파일이 정상 조회됨. 도메인 사용자 SID/실제 프로필 경로를 확인, 기본 C:\Users 밖의 등록 프로필도 포함 |
 | hMailServer | 문서의 Logs 및 운영 확인한 Data의 무해한 메일 원문을 사본/메타데이터/해시로 확보 |
-| Finance | Get-SmbShare Finance의 실제 로컬 Path 아래 정상 시험 xlsx 및 무해한 피해 표식 파일만 비교. 원본 내용 변경 없음 |
+| Finance | Get-SmbShare Finance의 실제 로컬 Path 아래 임의 이름의 정상 문서 사본·원본 경로·해시 비교. 원본 변경 없음 |
 | 미지원 자료 | Prefetch 미생성/브라우저 미설치/PCA 미존재가 전체 중단을 일으키지 않음 |
-| 메모리/해시 | WinPmem 실행 없음, 미검증 외부 계획 기록, Directory Service/시나리오 필수 누락을 확인하고 호스트 독립 검증 통과 |
+| 메모리/해시 | WinPmem 실행 없음, 외부 획득 미검증 기록. Directory Service 등 시스템 필수 결과와 호스트 독립 검증 확인 |
 
 ## 예외 및 저장 매체 검증
 
@@ -71,7 +71,7 @@ PC 공통 항목 외에 다음을 확인한다.
 | 원본 폴더/파일 없음 | ABSENT/EMPTY 또는 미설정 UNSUPPORTED. 접근 거부는 FAILED/PARTIAL과 AccessDenied |
 | 파일 잠김 | 21/22 기존 RawCopy/RegSave 예외 경로 확인. 23은 상한 보장을 위해 RawCopy 우회 없이 실패 기록 |
 | 파일 수/깊이/용량 상한 | 한도 내 확보, 초과/탐색 생략 명시, PARTIAL/FAILED 표시 |
-| junction/symlink | 시나리오 탐색 시 제외/오류, 출력 재분석 지점은 해시 최종화 거부 |
+| junction/symlink | 설정 폴더 탐색 시 제외/오류, 출력 재분석 지점은 해시 최종화 거부 |
 | 중복/동시 실행 | 같은 사건·호스트·초 경로를 재사용하지 않고 중단, 기존 파일 변경 없음 |
 | 일부 항목 예외 | 실패 로그 후 다음 항목/모듈 실행, 필수 누락 표시 |
 | 결과 해시 검증 | 정상 사본 PASS. 별도 시험 복제본에서 파일 한 바이트 변경/추가/삭제 시 verifier 실패 |
@@ -91,11 +91,11 @@ Windows 11 회귀는 22631/26100 VM에서도 같은 Default/PC 절차를 수행�
 | V-01 | UNC의 읽기 전용 수집기와 별도 쓰기 UNC. 아래 프로세스 명령으로 실행 | 관리자 Desktop 5.1 x64, 원본 수집기/시스템 디스크 폴백 없음. 실제 시작 경로/Tools 버전/공유 종류 기록 | 미실행 | 미실행 |
 | V-02 | RawCopy 실행 파일 경로도 UNC인지 확인. 실제 C: MFT 및 USN을 수집 | tools.json 승인 해시 일치, UNC exe 시작 및 UNC 직접 출력 모두 성공. exit=0만으로 통과시키지 않음 | 미실행 | 미실행 |
 | V-03 | EVTX를 최종 UNC에서 Get-WinEvent로 열기 | 전체 export 파일이 읽힘. 실제 로그 있음/빈 로그/없는 채널을 구분, 비활성 정책 변경 없음 | 미실행 | 미실행 |
-| V-04 | 알려진 ADS 보유 무해한 파일과 ADS 없는 파일로 시나리오 복사 | 원본 ADS와 `_motw` 바이트 일치, sidecar/acquisition 연결. ZIP 본체만으로 MOTW 조건 통과 안 함 | 미실행 | 미실행 |
+| V-04 | ADS 보유 무해한 파일과 ADS 없는 파일을 설정 폴더에서 복사 | 원본 ADS와 `_motw` 바이트 일치, sidecar/acquisition 연결. ADS 정상 미존재만으로 실패하지 않음 | 미실행 | 미실행 |
 | V-05 | 기존 USN의 논리 크기를 조회한 뒤 공유 수집 | `$J/$Max`가 따로 확보되고 RawCopy /AllAttr 잔여물/크기 확인. 4 GiB 초과 미시험이면 해당 하위 시험은 미실행 유지 | 미실행 | 미실행 |
 | V-06 | 260자 초과 원본·출력 경로 및 한글/공백. 복제 시험 VM의 무해한 파일만 사용 | 복사·manifest·필수 판정·호스트 verifier까지 전 과정 검증. 예외/잘림을 성공으로 기록하지 않음 | 미실행 | 미실행 |
 | V-07 | 알려진 여유 공간 부족, HGFS 여유 공간 미조회, 실행 중 공유 출력 오류를 각각 시험 | 부족은 사전 Stop/1, 미조회는 경고와 호스트 확인, 수집 중 오류는 PARTIAL/2 또는 FAILED/1. 로컬 폴백 없음 | 미실행 | 미실행 |
-| V-08 | 정확한 첨부 없음 + 다른 ZIP 있음 / 다른 사용자만 첨부 있음 | 이름 조건별·사용자별 MISSING 유지, 전체 PARTIAL/2. 기존 증거를 삭제하지 말고 시험 사본/설정 사용 | 미실행 | 해당 없음 |
+| V-08 | 공격 없는 정상 VM, 사용자별 임의 이름·다른 확장자·빈 파일 및 미사용 메일 프로필 | 설정 범위의 사본/원본 연결 보존. 공격 결과물이나 특정 실행 파일 Prefetch 미존재만으로 PARTIAL이 되지 않음 | 미실행 | 미실행 |
 | V-09 | C: 성공·추가 시험 볼륨 실패, 사용자 A 성공·B 주 하이브 없음 | 원본별 결과 분리. 성공한 다른 볼륨/사용자가 누락을 가리지 않음 | 미실행 | 미실행 |
 | V-10 | 선택적 정상 미존재 / 필수 MISSING / 모듈 FAILED / 최종화 실패 | 아래 상태/코드 표와 일치. VMware 계획 제외만으로 실패 안 됨. 해시 이후 기존 파일 수정 없음 | 미실행 | 미실행 |
 
@@ -121,7 +121,7 @@ $runExitCode
 | 실질 증거 없음(보고서만 있음), 사전 점검·최종화·해시 오류 | FAILED / 1 |
 | 계획된 VMware 메모리 제외, 선택 Prefetch/PCA/브라우저 등의 정상 ABSENT/UNSUPPORTED만 있음 | 이 사유만으로 상태 하락 없음 |
 
-메모리 계획 제외는 외부 획득 완료가 아니다. Windows Server의 Prefetch 미존재를 재현하기 위해 SysMain/정책을 켜지 않는다. 선택 항목이라도 실제 접근/복사 오류 FAILED/PARTIAL은 정상 미존재와 구별한다. 필수 증거가 아직 생성되지 않은 깨끗한 VM은 PARTIAL이 정상이며, COMPLETE를 만들려고 공격 코드를 실행하지 않는다.
+메모리 계획 제외는 외부 획득 완료가 아니다. Windows Server의 Prefetch 미존재를 재현하기 위해 SysMain/정책을 켜지 않는다. 선택 항목이라도 실제 접근/복사 오류 FAILED/PARTIAL은 정상 미존재와 구별한다. 공격 전 정상 VM도 시스템 필수 자료를 정상 확보하면 COMPLETE가 가능하다. 필수 하이브 등 실제 시스템 자료 누락은 원본별로 확인하며, 통과를 위해 앱·공격 코드를 실행하거나 흔적을 생성하지 않는다.
 
 ### RawCopy UNC 실행과 직접 출력 (V-02)
 
@@ -150,7 +150,7 @@ Get-WinEvent -Path "$root\20_event_autorun\evtx\System.evtx" -MaxEvents 1
 
 ### MOTW, 긴 경로 및 대용량 (V-04~06)
 
-- 격리 VM의 무해한 시험 파일을 사용한다. 원본 ADS는 `Get-Content -LiteralPath '<시험 파일>' -Stream Zone.Identifier -Raw`로 읽고, `_motw` 사본과 **바이트/해시**를 대조한다. HGFS ADS 지원 대신 일반 sidecar로 보존되는지 확인한다. ADS 없음과 읽기 거부를 별개로 시험하고, 정확한 ZIP의 `RequireMOTW`만 MISSING으로 바뀌는지도 확인한다.
+- 격리 VM의 무해한 시험 파일을 사용한다. 원본 ADS는 `Get-Content -LiteralPath '<시험 파일>' -Stream Zone.Identifier -Raw`로 읽고, `_motw` 사본과 **바이트/해시**를 대조한다. HGFS ADS 지원 대신 일반 sidecar로 보존되는지 확인한다. ADS 없음과 읽기 거부를 별개로 시험하고 정상 미존재는 전체 실패 사유가 아니며 읽기 거부는 오류로 남아야 한다.
 - 대용량 수집 전 `fsutil usn queryjournal C:`를 읽기 전용으로 실행해 USN 상태/범위를 기록한다. 이는 원본 `$J` 전체 스트림 길이와 같은 값이라고 단정할 수 없다. RawCopy의 논리 출력 길이, 호스트 파일 길이, acquisition, 최종 해시 크기를 대조한다. 출력이 sparse로 유지되지 않을 수 있으므로 VM 디스크의 '실제 사용량'만큼만 공간을 예약하지 않는다.
 - **저널 크기를 늘리거나 저널을 재생성하지 않는다.** 이미 4 GiB를 초과하는 시험 저널이 없으면 해당 큰 USN 시험은 미실행으로 남긴다. 별도의 무해한 4 GiB 초과 파일 쓰기 성공은 매체 제한의 증거일 뿐, RawCopy USN 처리의 증거가 아니다.
 - 긴 경로는 시험 사본에서만 만든 한정 원본 Target과 긴 출력 UNC 각각으로 시험한다. 파일당/깊이 상한 내에 두고 출력 경로 전체 길이를 기록한다. PS5.1의 cmdlet/공유/도구별 제약으로 실패할 수 있으므로 최종 호스트 Verify-Evidence까지 확인해야 한다. 실패 시 짧은 새 출력 경로로 재수집하고 실패 결과도 보존한다. 정책·레지스트리를 바꿔 시험을 통과시키지 않는다.
@@ -163,7 +163,18 @@ HGFS가 여유 공간을 반환하지 않으면 precheck_free_space 경고와 �
 
 ### 필수 조건 및 해시 최종화 확인 (V-08~10)
 
-- `system.json.RequiredEvidence`의 Requirement뿐 아니라 Target/SourcePath/OutputFiles/Required를 비교한다. `COLLECTED`는 해당 설정 조건을 만족한 사본의 존재이며 침해 판정이 아니다. Thunderbird 비어 있지 않은 Inbox 조건만으로 특정 피싱 원문까지 확인했다고 기록하지 않는다.
-- EML 정확한 파일명이나 여러 피해 파일이 확정돼 있으면 파일별 조건 또는 MinimumCount를 설정한다. User 대상은 실제 FolderName에 대한 Subjects를 명시할 수 있다. 다른 사용자 성공은 누락 사용자를 대신하지 않아야 한다.
+- `system.json.RequiredEvidence`의 Requirement/Target/SourcePath/OutputFiles/Required를 비교한다. COLLECTED는 시스템 자료 조건 충족이며 침해 판정이 아니다. 메일 설정만으로 원격 메일 전체 확보를 주장하지 않는다.
+- 사용자별 주 하이브의 실제 사본/원본 경로를 대조한다. 다른 사용자의 성공이나 LOG1 사본으로 주 하이브 누락을 가리지 않아야 한다.
 - 해시 실패는 macOS에서 실제 파일 잠금으로 모의 검증했다. Windows에서 재시험할 때는 별도 시험 결과만 사용한다. 최종 해시 후 JSON/summary/log를 고쳐 FAILED를 써넣지 않는다. 파일 안의 CollectionStatus는 **해시 직전 수집 상태**, 콘솔/종료 코드와 manifest/독립 verifier가 최종화 성공의 근거다.
 - 인수 시 콘솔 종료 코드, 필수 조건 결과, FAILED 해시 행 여부, 독립 Verify-Evidence, 별도 보존한 manifest 해시를 함께 확인한다. PARTIAL/2도 파일 무결성 검증이 PASS일 수 있으므로 verifier PASS를 전체 COMPLETE와 혼동하지 않는다.
+
+## 시스템 기준 수집 회귀 (V-08 보완)
+
+아래 실제 Windows 시험은 모두 미실행이다. macOS Test-SystemScope의 파일 복사/해시 시험과 구분한다.
+
+1. 격리 PC의 설정된 Downloads/Temp/Documents와 DC의 Finance에 임의 이름의 텍스트·일반 ZIP·7z 이름·확장자 없는 파일·0바이트 파일을 준비한다. 이름/확장자가 알려진 공격과 같을 필요가 없다. 다른 폴더를 전 볼륨에서 찾아 복사하는 시험이 아니다.
+2. 가능한 경우 두 사용자 폴더에 같은 이름·서로 다른 내용의 파일을 두고 실제 사용자별 경로를 기록한다. 수집 후 scenario_files.csv와 acquisition.csv에서 원본·사용자 출력 경로·사본 SHA-256을 대조한다.
+3. 메일을 사용하지 않는 프로필의 Thunderbird 폴더 미존재/빈 폴더 및 MOTW 없는 파일은 정상 미존재로 기록해야 한다. 실제 접근 거부·잠금·크기/개수/깊이 상한은 FAILED/PARTIAL로 보여야 한다.
+4. 감사 설정을 변경하지 않고 Sysmon·PowerShell 등 설정 채널의 전체 보존분을 EVTX로 확보했는지 확인한다. 특정 이름·ID·기간만 필터링한 결과로 대체하지 않는다. 기록되지 않았거나 이미 회전된 과거 이벤트까지 확보한 것으로 기록하지 않는다.
+5. 프로세스 종료 코드, 시스템 필수 결과, 최종 manifest와 독립 Verify-Evidence를 함께 기록한다. 공격 흔적 부재만으로 전체 상태가 낮아지지 않아야 한다. 선택 대상이라도 실제 수집 오류가 있으면 PARTIAL/FAILED를 유지한다.
+6. 시험 후 직접 만든 무해한 파일만 정리한다. 최종화된 수집 결과는 수정하지 않는다.

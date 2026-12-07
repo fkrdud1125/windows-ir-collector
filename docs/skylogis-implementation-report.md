@@ -1,3 +1,5 @@
+> 이 문서는 6193b21 당시의 역사적 구현 기록이다. 현재 동작과 검증은 [후속 변경 결과](skylogis-follow-up-report.md)와 [시스템 기준 정책](required-evidence.md)을 따른다. 아래 시나리오 요구·미커밋 상태는 당시 기록이다.
+
 # SkyLogis Windows 수집기 변경 결과
 
 기준일: 2026-12-07 KST. 구현 범위는 `windows-ir-collector` 내부이다. 프로젝트 문서는 읽기만 했으며 Linux 수집기와 다른 폴더는 수정하지 않았다. 자동 커밋·푸시·PR·병합은 수행하지 않았다. 구현/정적·모의 검증은 완료했으며 실제 Windows VM 통합 수집은 미검증이다.

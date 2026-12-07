@@ -94,12 +94,15 @@ Get-ChildItem $ctx.OutputRoot -Recurse -File | Select-Object FullName, Length
 .\tests\Test-Static.ps1
 .\tests\Test-Core.ps1
 .\tests\Test-RequiredEvidence.ps1
+.\tests\Test-SystemScope.ps1
 .\tests\Test-RunStatus.ps1
 # 준비용 호스트에 PSScriptAnalyzer가 설치되어 있을 때만 실행
 .\tests\Test-Static.ps1 -CompatibilityAnalyzer
 ```
 
-Test-RequiredEvidence는 실제 사본/manifest/acquisition을 사용해 파일 조건·원본별 분리·전체 상태를 검증합니다. Test-RunStatus는 실제 메인/최종 보고서를 별도 PowerShell 프로세스로 실행하되 사전 점검과 OS 수집 모듈을 무해한 stub으로 바꾸어 종료 코드와 실제 잠금 파일의 해시 실패를 검증합니다. 두 스크립트도 tests/.work에만 fixture를 만들고 정리합니다. Windows API/RawCopy/VMware 통합 시험이 아닙니다.
+Test-RequiredEvidence는 주 하이브 사본·acquisition·원본별 분리·전체 상태를 검증합니다. Test-RunStatus는 실제 메인/최종 보고서를 별도 PowerShell 프로세스로 실행하되 사전 점검과 OS 수집 모듈을 stub으로 바꾸어 종료 코드와 잠금 파일의 해시 실패를 검증합니다. tests/.work에만 fixture를 만들고 정리하며 Windows API/RawCopy/VMware 시험이 아닙니다.
+
+Test-SystemScope는 중립적인 기본 설정, 임의 파일명·확장자·빈 파일 복사, 두 사용자 원본 분리, 빈/미존재 메일 폴더·MOTW 정상 부재, 용량 초과, 필터 없는 EVTX 호출을 검증합니다. 실제 파일 복사/해시를 사용하지만 Windows 원본 경로 검사와 EVTX 응답은 모의이며 HGFS/Windows 검증을 대체하지 않습니다.
 
 Test-Core는 tests/.work에만 짧은 텍스트/가상 메일·MOTW와 모의 도구 설정을 만들고 finally에서 정리합니다. 실제 수집기, 공격 코드, 외부 실행파일, 서비스/레지스트리 변경을 실행하지 않습니다. 역할/서비스/EVTX 응답과 시나리오 원본 루트 검사는 모의 처리하므로 실제 Windows 권한/ADS/HGFS 검증을 대신하지 않습니다. PSScriptAnalyzer는 선택적 개발 도구이며 수집기에 설치할 의존성이 아닙니다. 호환성 검사는 번들 Windows 17763 Desktop 5.1 카탈로그 대용입니다. 기존 tests/artifacts의 Registry provider 동적 매개변수(Type) 8건은 정적 카탈로그에 없어서 호환성 분석에서 제외하며, 구문 검사에는 포함합니다.
 

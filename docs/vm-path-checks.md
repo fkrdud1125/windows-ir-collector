@@ -9,10 +9,9 @@
 | 근거 | 확인된 내용 | 확정되지 않은 내용 |
 | --- | --- | --- |
 | `01-infra/onprem-servers-dc-db-api.md` §1.4 | hMail 로그 `C:\Program Files (x86)\hMailServer\Logs` | 서비스가 실제 사용하는 DataFolder 및 INI 위치 |
-| `00-ssot/decision-log.md` D-38, D-40 / `02-attack/stage5-exfil-skylock.md` A5-04 | Finance 공유와 `모기업_결산_202612.xlsx`, DC에서 `dump.zip` 전송 예시 | `dump.zip`은 상대 경로이며 실제 작업 디렉터리·스테이징 절대 경로는 없음 |
-| `02-attack/stage2-phishing-winrar.md` / `01-infra/onprem-workstation-sky-pc01.md` | Thunderbird, `2025년 12월 결산 제출 패키지.zip`, WinRAR Temp/marker, Documents\결산 후보 | VM의 실제 사용자 프로필·리디렉션·메일 저장소 경로 |
+| 프로젝트 인프라 문서 | Finance 공유, Thunderbird 및 사용자 폴더 구성 | 사용자별 실제 리디렉션·외부 메일 저장소는 VM 확인 필요 |
 
-문서만으로 확정하지 못했던 hMail 저장소는 아래 사용자 VM 조회 결과로 확인하여 설정에 반영했다. `exfil_staging.Path`는 시나리오 미실행으로 **빈 값 유지**다. 빈 경로는 UNSUPPORTED이고 대응하는 필수 조건은 MISSING이다. 이는 아직 실행하지 않은 단계의 증거가 확보되었다는 뜻이 아니다.
+hMailServer의 실제 저장소와 사용자 경로는 아래 사용자 VM 조회 결과로 확인했다. 특정 공격 파일의 이름이나 위치를 수집 설정에 요구하지 않는다. 전체 볼륨 후보 탐색은 제거했고, 시스템 로그·NTFS 및 확인한 애플리케이션/사용자 폴더를 수집한다.
 
 ## 사용자가 제공한 VM 조회 결과
 
@@ -27,10 +26,45 @@
 | DC Finance | Get-SmbShare 결과 `C:\Finance`, 폴더 조회 성공 | ShareName=Finance 및 실행 시 로컬 Path 조회 유지. 빈 Target.Path는 Share 대상의 정상 설정 |
 | DC 사용자 프로필 | `C:\Users\Administrator`, `C:\Users\svc_backup`, Loaded=True | 프로필 조회 관측값만 기록. 필수 사용자 범위 자동 축소 없음 |
 | PC 사용자 프로필 | `C:\Users\Administrator`, `C:\Users\EMP-014` Loaded=True; `C:\Users\localadmin` Loaded=False | 동일. localadmin HKU 조회 출력 없음은 미로드 상태와 구분 |
-| 사용자 폴더/Thunderbird | Shell Folders/TEMP 출력은 대부분 `...`로 잘림. 실제 폴더 조회와 Thunderbird 8/9 단계 미수행 | 리디렉션 없음으로 단정하지 않고 PC Target 경로 유지 |
-| 덤프 ZIP | 관련 단계 아직 미실행, Sysmon 경로 기록 없음 | staging 절대 경로 추정 없음 |
+| DC 사용자 폴더 | Administrator·svc_backup의 Documents, Downloads, Roaming/Local AppData, 현재 TEMP/TMP가 각 프로필 아래 표준 경로이며 존재 | 후속 전체 문자열/폴더 조회로 확인. Documents\결산은 두 사용자 모두 미존재 |
+| PC 사용자 폴더 | Administrator·EMP-014에서 같은 표준 경로 및 존재 확인. localadmin은 하이브 미로드로 조회 건너뜀 | 기존 User Target 상대 경로 유지. localadmin의 리디렉션은 미확인 |
+| PC Thunderbird | EMP-014의 profiles.ini, 두 프로필 폴더, default-release의 prefs.js 및 내부 메일 폴더 확인 | 기존 thunderbird Target이 확인된 두 프로필/메일 경로를 포함. 외부 Target 추가 불필요 |
 
 서비스 프로필(NetworkService/LocalService/systemprofile)의 값은 피해 사용자 폴더의 근거로 사용하지 않는다. 이후 사용자 폴더 조회는 일반 사용자 프로필을 대상으로 전체 문자열을 출력하고, 미로드 하이브는 새로 로드하지 않는다.
+
+## 후속 사용자 폴더·Thunderbird 조회 상세 (2026-12-07 KST)
+
+이번 첨부는 앞서 잘렸던 경로를 전체 문자열과 폴더 속성으로 보완한다. DC의 Administrator·svc_backup, PC의 Administrator·EMP-014에서 다음 상대 경로를 확인했다. 각 경로는 해당 사용자 프로필 기준이며, 다른 사용자나 과거 실행 당시 환경으로 일반화하지 않는다.
+
+| 항목 | 확인된 프로필 기준 경로 | 관측 범위 |
+| --- | --- | --- |
+| Documents | `Documents` | 폴더 존재. 네 사용자 모두 하위 `결산` 폴더는 미존재 |
+| Downloads | `Downloads` | 폴더 존재 |
+| Roaming AppData | `AppData\Roaming` | 폴더 존재 |
+| Local AppData | `AppData\Local` | 폴더 존재 |
+| 현재 TEMP/TMP | `AppData\Local\Temp` | 환경 설정과 폴더 존재. 과거 침해 단계의 실행 환경은 미확인 |
+
+조회한 폴더 자체의 속성에 ReparsePoint가 없고 LinkType/Target 연결 값이 없었다. 이 조회만으로 모든 상위·하위 경로의 링크 부재까지 보증하지 않는다. PC localadmin은 Loaded=False로 조회하지 않았으며 확인을 위해 하이브 로드나 로그온을 새로 수행하지 않는다.
+
+PC Thunderbird의 확인 루트는 `C:\Users\EMP-014\AppData\Roaming\Thunderbird`다.
+
+| 항목 | 루트 기준 경로 또는 결과 | 반영/한계 |
+| --- | --- | --- |
+| Profile0 | `Profiles\fytdegbg.default-release`, IsRelative=1 | 폴더와 prefs.js 확인 |
+| Profile1 | `Profiles\ex04m5ll.default`, IsRelative=1, Default=1 | 폴더 존재, prefs.js는 파일 미존재 오류. 재생성하거나 제외하지 않음 |
+| 설치별 기본값 | InstallD78BF5DD33499EC2의 Default는 `Profiles/fytdegbg.default-release`, Locked=1 | Profile1의 Default=1과 별개. 실제 사용 프로필을 단정하거나 한쪽만 수집하지 않음 |
+| IMAP 저장소 | `Profiles\fytdegbg.default-release\ImapMail\10.20.30.10` | prefs.js 절대/상대 설정과 폴더 조회 일치. `INBOX` 567바이트 및 .msf 확인 |
+| Local Folders | `Profiles\fytdegbg.default-release\Mail\Local Folders` | prefs.js 절대/상대 설정과 폴더 조회 일치. 조회된 Trash/Unsent Messages는 0바이트 |
+| PC Administrator | Thunderbird profiles.ini 없음 | EMP-014의 설정으로 대체하지 않음 |
+
+두 메일 저장소 모두 기존 Target 루트 내부이므로 별도 Machine Target이나 사용자 절대 경로 고정이 필요하지 않다. 파일 목록은 일부만 출력됐으며 INBOX 크기만으로 특정 피싱 메일 원문/첨부나 전체 IMAP 본문 동기화를 확인하지 않는다. 실제 사본·acquisition 기록을 갖춘 수집 전에는 COLLECTED로 표시하지 않는다.
+
+### 남은 확인
+
+- 확인된 네 사용자의 표준 Documents/Downloads/현재 Temp 경로는 반복 조회할 필요가 없다. Documents 전체를 수집하므로 특정 하위 폴더가 없어도 정상이다.
+- PC localadmin의 리디렉션과 외부 애플리케이션 저장소는 미확인이다. 확인을 위해 하이브를 새로 로드하거나 앱을 시작하지 않는다.
+- Thunderbird의 내부 두 프로필을 모두 유지한다. 메일 설정 파일·작은 INBOX만으로 전체 IMAP 본문이나 특정 메일 확보를 보증하지 않는다.
+- Windows/VMware 인수 시험은 [acceptance.md](../tests/acceptance.md)에 따라 별도 수행한다. 기존 경로 조회는 수집 성공 검증이 아니다.
 
 ## DC: hMailServer DataFolder
 
@@ -60,19 +94,9 @@ Get-Content -LiteralPath $ini | ForEach-Object {
 
 hMailServer 소스의 [INI 설정 구현](https://github.com/hmailserver/hmailserver/blob/master/hmailserver/source/Server/Common/Application/IniFileSettings.cpp)은 `[Directories]`의 `DataFolder`를 읽는다. 이 근거는 **VM의 실제 설치 경로를 보증하지 않는다.** 확인한 VM 버전/INI와 대조해야 한다.
 
-## DC: exfil_staging 및 Finance
+## DC: Finance
 
-- 프로젝트 실행 기록의 A5 덤프/압축 명령과 작업 디렉터리를 먼저 확인한다. 이미 확보한 Sysmon 이벤트의 CommandLine/CurrentDirectory, PowerShell 기록, 실습자의 실행 기록을 **분석 사본에서** 대조할 수 있다. 수집기에 이를 해석하는 기능을 추가하지 않았다.
-- 문서의 상대 이름 `dump.zip`만으로 `C:\Temp`, Downloads 또는 서비스 폴더를 설정하지 않는다. 재현을 위해 덤프·압축·전송 명령을 다시 실행하지 않는다.
-- 실습 기록으로 후보가 좁혀졌을 때 그 폴더만 읽는다. `<확인한 한정 폴더>`를 실제 값으로 바꾼다.
-
-```powershell
-Get-ChildItem -LiteralPath '<확인한 한정 폴더>' -File -Filter '*.zip' |
-    Select-Object FullName,Length,CreationTimeUtc,LastWriteTimeUtc
-Get-SmbShare -Name Finance | Select-Object Name,Path
-```
-
-확정한 로컬 스테이징 폴더만 `exfil_staging.Path`에 입력한다. ZIP이 이미 삭제됐거나 절대 경로를 확인할 수 없으면 빈 설정/누락을 보존하고 별도 디스크 증거에서 보완한다. Finance는 DC의 실제 로컬 공유 Path를 모듈이 조회하며 UNC를 원본 Path로 입력하지 않는다.
+Finance는 `Get-SmbShare -Name Finance`로 실제 로컬 Path를 조회한다. UNC를 원본 Path로 입력하지 않는다. 특정 업무 파일이나 공격 후 생성될 파일의 이름을 요구하지 않는다. 이름을 모르는 파일·삭제 파일의 추가 분석에는 원본 로그와 별도 디스크 증거를 사용한다.
 
 ## PC/DC: 사용자 프로필과 폴더 리디렉션
 
@@ -105,7 +129,7 @@ foreach ($path in @($shell,('Registry::HKEY_USERS\'+$sid+'\Environment'),('Regis
 # Personal=Documents, GUID=Downloads. 값에 환경 변수/UNC/OneDrive가 있는지 확인한다.
 ```
 
-`%USERPROFILE%` 등은 해당 SID의 실제 프로필 기준으로 해석한다. 관리자 프로세스의 `ExpandEnvironmentVariables`로 다른 사용자의 값을 일괄 치환하지 않는다. 값이 없으면 프로필 아래 기본 경로는 **후보**로만 확인한다. Documents 리디렉션이 확인되면 그 아래 `결산` 위치도 확인한다. Temp는 사용자/세션마다 다를 수 있으므로 실제 실행 당시 환경과 현재 값을 구분한다.
+`%USERPROFILE%` 등은 해당 SID의 실제 프로필 기준으로 해석한다. 관리자 프로세스의 `ExpandEnvironmentVariables`로 다른 사용자의 값을 일괄 치환하지 않는다. 값이 없으면 프로필 아래 기본 경로는 **후보**로만 확인한다. Documents 리디렉션이 확인되면 실제 문서 폴더의 위치를 기록한다. Temp는 사용자/세션마다 다를 수 있으므로 실제 실행 당시 환경과 현재 값을 구분한다.
 
 ## PC: Thunderbird의 프로필과 메일 별도 위치
 
@@ -128,8 +152,8 @@ Mozilla의 [프로필 문서](https://support.mozilla.org/en-US/kb/profiles-wher
 
 ## 확인 결과를 설정에 적용
 
-- 동일 프로필 아래의 실제 상대 경로이면 기존 User Target.Path를 수정한다. 사용자마다 다르면 기존 대상과 충돌하지 않는 Name으로 검증된 **로컬** Machine Target을 추가하고, 새 Target을 참조하는 EvidenceConditions도 추가한다. Machine Subject는 `machine`이다.
-- 외부 Thunderbird 루트를 새 Target으로 잡았다면 `received_mail_store`의 기본 `Profiles\...` 패턴이 그 새 루트와 맞지 않을 수 있다. 그 루트 기준 `Mail\...` 또는 **확인한 정확한 EML 이름**으로 조건을 설정한다. Target만 추가하면 기존 필수 조건의 원본 범위는 바뀌지 않는다.
-- `Subjects`는 scenario의 출력 폴더 라벨(`Get-IRTargetUser`의 FolderName)이다. 계정 표시 이름을 추정해 넣지 않는다. 프로젝트 피해 사용자만 대상으로 판정하려면 실제 라벨을 확인하여 조건에 명시한다. 수집 범위와 필수 판정 범위는 별도이다.
-- UNC 원본, junction/symlink, 드라이브 루트 및 수집기/결과와 겹치는 원본은 기존 모듈 23에서 거부한다. 리디렉션 목적지가 이 경우에 해당하면 이 수집기의 로컬 시나리오 대상이라고 속여 설정하지 말고, 별도 승인된 원본 서버/디스크 획득 절차로 확보한다.
-- 설정은 호스트의 준비용 수집기 사본에서 변경하고 읽기 전용 실행 공유에 배포한다. 확정된 경로·근거·대상 사용자·시각을 기록한다. 확인되지 않은 값은 비워 두고 MISSING을 유지한다.
+- 동일 프로필 아래의 확인한 상대 경로는 User Target.Path에 반영한다. 사용자마다 다르거나 외부 로컬 저장소이면 고유 Name을 가진 Machine Target으로 확인한 경로만 추가한다. 파일명은 사전 공격 지표로 제한하지 않는다.
+- 모듈 23은 사용자 폴더 리디렉션을 전부 자동 해석하지 않는다. 등록된 각 프로필과 실제 저장 위치가 포함되는지 확인한다. 활동 모듈의 일부 MOTW 리디렉션 지원과 구분한다.
+- Thunderbird 프로필 외부 저장소는 별도 대상 또는 외부 획득으로 보완한다. 원격 IMAP 미동기화 메일은 로컬 사본의 확보 범위 밖이다. Subject/특정 메일 이름의 필수 조건은 사용하지 않는다.
+- UNC 원본·junction/symlink·드라이브 루트·수집기/출력과 겹치는 원본은 허용하지 않는다. 다른 서버의 리디렉션 대상은 해당 서버/디스크의 별도 획득 절차를 사용한다.
+- 호스트 준비용 사본에서 코드/설정을 함께 갱신하고 읽기 전용 실행 공유로 배포한다. 실제 확인 근거·사용자·시각을 남긴다. 운영 경로를 추정하지 않는다.

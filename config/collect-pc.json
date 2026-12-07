@@ -20,134 +20,49 @@
           "*"
         ],
         "Recurse": true,
-        "PathBasis": "Standard candidate; actual profile/mail redirection must be confirmed from profiles.ini/prefs.js"
+        "PathBasis": "User VM output 2026-12-07: Thunderbird profile roots confirmed for EMP-014; external stores and offline mail completeness require separate verification"
       },
       {
-        "Name": "phishing_downloads",
+        "Name": "downloads",
         "Scope": "User",
         "Path": "Downloads",
         "Patterns": [
-          "2025년 12월 결산 제출 패키지.zip",
-          "*.eml",
-          "*.SKYLOCK",
-          "README_SKYLOCK.txt",
-          "skylogis*.zip"
+          "*"
         ],
         "Recurse": true,
-        "PathBasis": "D-03; stage2; redirected Downloads requires configuration"
+        "PathBasis": "User VM output 2026-12-07: standard Downloads confirmed for Administrator and EMP-014; localadmin redirection not checked"
       },
       {
-        "Name": "winrar_temp",
+        "Name": "temp",
         "Scope": "User",
         "Path": "AppData\\Local\\Temp",
         "Patterns": [
           "*"
         ],
-        "RelativePathPatterns": [
-          "Rar$DI*\\*",
-          "skylogis_stage2_marker.txt"
-        ],
         "Recurse": true,
-        "PathBasis": "stage2 §3/5; only matching extraction paths or marker"
+        "PathBasis": "User VM output 2026-12-07: current Temp confirmed for Administrator and EMP-014; historical process environments not inferred"
       },
       {
-        "Name": "settlement",
+        "Name": "documents",
         "Scope": "User",
-        "Path": "Documents\\결산",
+        "Path": "Documents",
         "Patterns": [
           "*"
         ],
         "Recurse": true,
-        "PathBasis": "onprem-workstation-sky-pc01 §5; includes .SKYLOCK and README_SKYLOCK.txt"
+        "PathBasis": "User VM output 2026-12-07: standard Documents confirmed for Administrator and EMP-014; collect existing files without assuming a victim subfolder"
       }
     ]
   },
   "RequiredEvidence": [],
   "EvidenceConditions": [
     {
-      "Name": "prefetch_winrar",
+      "Name": "prefetch_optional",
       "Kind": "File",
-      "Required": true,
+      "Required": false,
       "ItemId": "FR-06",
       "LogItemPattern": "prefetch",
-      "OutputPattern": "22_activity\\system\\prefetch\\WINRAR.EXE-*.pf"
-    },
-    {
-      "Name": "prefetch_cmd",
-      "Kind": "File",
-      "Required": true,
-      "ItemId": "FR-06",
-      "LogItemPattern": "prefetch",
-      "OutputPattern": "22_activity\\system\\prefetch\\CMD.EXE-*.pf"
-    },
-    {
-      "Name": "prefetch_powershell",
-      "Kind": "File",
-      "Required": true,
-      "ItemId": "FR-06",
-      "LogItemPattern": "prefetch",
-      "OutputPattern": "22_activity\\system\\prefetch\\POWERSHELL.EXE-*.pf"
-    },
-    {
-      "Name": "phishing_zip",
-      "Kind": "Scenario",
-      "Required": true,
-      "Target": "phishing_downloads",
-      "FileNames": [
-        "2025년 12월 결산 제출 패키지.zip"
-      ]
-    },
-    {
-      "Name": "phishing_zip_motw",
-      "Kind": "Scenario",
-      "Required": true,
-      "Target": "phishing_downloads",
-      "FileNames": [
-        "2025년 12월 결산 제출 패키지.zip"
-      ],
-      "RequireMOTW": true
-    },
-    {
-      "Name": "received_mail_store",
-      "Kind": "Scenario",
-      "Required": true,
-      "Target": "thunderbird",
-      "RelativePatterns": [
-        "Profiles\\*\\Mail\\*\\Inbox",
-        "Profiles\\*\\ImapMail\\*\\INBOX",
-        "Profiles\\*\\Mail\\*\\cur\\*",
-        "Profiles\\*\\Mail\\*\\new\\*",
-        "Profiles\\*\\ImapMail\\*\\cur\\*",
-        "Profiles\\*\\ImapMail\\*\\new\\*",
-        "*.eml"
-      ]
-    },
-    {
-      "Name": "stage2_marker",
-      "Kind": "Scenario",
-      "Required": true,
-      "Target": "winrar_temp",
-      "FileNames": [
-        "skylogis_stage2_marker.txt"
-      ]
-    },
-    {
-      "Name": "settlement_victim",
-      "Kind": "Scenario",
-      "Required": true,
-      "Target": "settlement",
-      "FileNames": [
-        "*.SKYLOCK"
-      ]
-    },
-    {
-      "Name": "settlement_note",
-      "Kind": "Scenario",
-      "Required": true,
-      "Target": "settlement",
-      "FileNames": [
-        "README_SKYLOCK.txt"
-      ]
+      "OutputPattern": "22_activity\\system\\prefetch\\*.pf"
     }
   ]
 }

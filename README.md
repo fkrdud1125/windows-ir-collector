@@ -19,8 +19,9 @@ PC/DC는 WinPmem을 실행하지 않습니다. 실행 전 VMware 메모리 포�
 실행 전 확인할 사항:
 
 - 승인된 RawCopy를 호스트에서 준비하고 `config/tools.json` 해시를 검증합니다. 피해 VM에서 다운로드하지 않습니다.
-- `collect-pc.json`의 Thunderbird 실제 프로필/메일 경로와 리디렉션된 사용자 폴더를 확인합니다.
-- `collect-dc.json`의 hMailServer 메일 저장소는 사용자가 확인한 `C:\Program Files (x86)\hMailServer\Data`를 반영했습니다. 덤프 스테이징은 시나리오 미실행으로 여전히 미확정입니다. Finance는 확인된 `C:\Finance`를 하드코딩하지 않고 기존처럼 `Get-SmbShare Finance`로 조회합니다. 빈 경로는 누락으로 보고합니다.
+- PC는 실제 사용자별 Thunderbird·Downloads·Temp·Documents를 파일명에 관계없이 기존 상한 안에서 복사합니다. 확인된 사용자 경로와 미확인 리디렉션은 [VM 경로 확인](docs/vm-path-checks.md)에 구분했습니다.
+- DC는 확인된 hMailServer Logs/Data 및 실행 시 `Get-SmbShare Finance`로 조회한 경로를 수집합니다. 전체 볼륨 후보 탐색과 특정 공격 파일의 필수 판정을 제거했습니다.
+- 모듈/설정/CSV의 `ScenarioArtifacts` 이름은 호환성을 위해 유지하지만 동작은 시스템별 설정 파일 수집입니다. 배포 시 코드와 설정을 함께 갱신합니다.
 - 용량/파일 수 제한과 필수 증거 목록을 검토합니다. 수집 결과만으로 침해 여부나 전체 메일 확보 여부를 확정하지 않습니다.
 
 [실행 안내서](docs/실행안내서.md) · [산출물 명세](docs/output-structure.md) · [테스트](tests/README.md) · [VM 인수 검증](tests/acceptance.md) · [후속 변경 결과](docs/skylogis-follow-up-report.md) · [필수 증거 조건](docs/required-evidence.md) · [VM 경로 확인](docs/vm-path-checks.md) · [6193b21 구현 보고서](docs/skylogis-implementation-report.md)

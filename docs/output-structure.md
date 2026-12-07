@@ -83,7 +83,6 @@
 │   │   ├─ amcache\                                  Amcache.hve, Amcache.hve.LOG1, Amcache.hve.LOG2
 │   │   ├─ srum\                                     SRUDB.dat (+ 같은 폴더의 로그 파일)
 │   │   ├─ usb\                                      setupapi.dev.log
-│   │   └─ registry_values\                          usb_devices.csv, shimcache.csv, bam_dam.csv (추출 시)
 │   └─ users\<사용자명>_<SID끝자리>\
 │       ├─ browser\
 │       │   ├─ Edge\<프로필>\                        History, History-journal
@@ -95,7 +94,6 @@
 │       │   └─ CustomDestinations\
 │       ├─ recycle_bin\<드라이브>\                    예: C\, D\
 │       │                                            $I* (기본), $R* (collect.json에서 켠 경우만)
-│       ├─ registry_values\                          recentdocs.csv, shellbags.csv (추출 시)
 │       └─ zone_identifier.csv                       탐색 범위: collect.json 지정 폴더
 │                                                    (기본: Downloads, Desktop, Documents)
 │
@@ -453,7 +451,6 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 "PC01\kim","S-1-5-21-111-222-333-1001","C:\Users\kim\Downloads\invoice.exe","3","https://mail.example.com/","https://files.example.net/invoice.exe","2026-11-30T14:58:40.000Z","2026-12-01T02:50:20.000Z",""
 ```
 
-**registry_values\\\*.csv**: 추출 여부 확정 후 추가
 
 ## 5. 80_report (공통 열 없음)
 
@@ -543,7 +540,7 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 
 ### 설정 및 역할
 
-- collect.json은 공통/기존 Windows 11 설정이다. collect-pc.json/collect-dc.json의 객체는 재귀 병합하며 EventChannels 및 RequiredEvidence는 추가/중복 제거한다. 나머지 배열은 교체한다.
+- collect.json은 공통/기존 Windows 11 설정이다. collect-pc.json/collect-dc.json의 객체는 재귀 병합하며 EventChannels 및 RequiredEvidence는 추가/중복 제거한다. EvidenceConditions는 추가 병합하고 나머지 배열은 교체한다.
 - PC/DC는 모듈 23을 켜고 30을 끈다. 실행 인터페이스의 -Profile은 내부 CollectionProfile 매개변수 별칭이다.
 - 결과는 기존 `<CaseId>_<HostName>_<UTC>` 구조이며 기존 폴더 재사용 금지, `.ir-run-id` CreateNew로 동시 실행을 차단한다. 표식은 사건 결과의 일부로 유지/해시한다.
 - 임시 컴파일/도구 작업 디렉터리는 결과의 `80_report/runtime`으로 지정하고 최종 해시 전에 삭제한다. 정리 실패 시 PARTIAL로 남기며 남은 파일도 해시한다. 수집기 폴더에 결과/캐시를 의도적으로 기록하지 않는다. Windows/PowerShell 자체의 시스템 흔적 발생은 피할 수 없다.
@@ -552,7 +549,7 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 
 system.json에 Operator, HostRole, Profile, CollectEnd_UTC/Local, ToolPrechecks, MemoryAcquisition, RequiredEvidence, MetadataWarnings를 추가한다. 기존 Tools는 실제 도구 사용/검증 목록이고 ToolPrechecks는 사전 점검 결과이다. 외부 VMware 계획은 `ExternalPlanned=true, ExternalVerified=false, Completed=false`이며 획득 완료의 증거가 아니다. 도구 실행 실패/공간 부족/옵션 제외는 Reason과 collection_log에서 구분한다.
 
-### 시나리오 파일 CSV
+### 시스템별 설정 파일 CSV (기존 이름 유지)
 
 `scenario_files.csv`의 열 순서:
 
@@ -560,7 +557,9 @@ system.json에 Operator, HostRole, Profile, CollectEnd_UTC/Local, ToolPrechecks,
 Target,UserName,SourcePath,OutputFile,FileName,SizeBytes,CreationTime_UTC,LastWriteTime_UTC,AcquiredTime_UTC,SHA256,Status,ZoneIdentifierFile,ZoneIdentifierStatus,ObservedTime_UTC,ErrorReason
 ```
 
-SizeBytes와 생성/수정 시각은 복사 전 열거 시점의 원본 메타데이터이다. SHA256은 확보 사본의 바이트를 대상으로 한다. 라이브 원본이 변경되면 최종 사본 크기는 evidence_hashes.csv를 따른다. 파일 실패도 행으로 남기며 탐색/루트 접근 실패와 상한 초과는 collection_log에서 확인한다. Zone.Identifier는 `_motw` 아래 별도 파일로 보존하여 HGFS의 ADS 지원에 의존하지 않는다. 원본 ADS 없음은 ABSENT이며 다른 읽기 오류는 FAILED이다. 파일·탐색·깊이·용량 상한은 각 대상/사용자에 적용된다. 시나리오의 bounded copy는 RawCopy로 우회하지 않는다. 기존 NTFS/활동 파일의 복사·잠금 우회 기능은 유지한다.
+SizeBytes와 생성/수정 시각은 복사 전 열거 시점의 원본 메타데이터이다. SHA256은 확보 사본의 바이트를 대상으로 한다. 라이브 원본이 변경되면 최종 사본 크기는 evidence_hashes.csv를 따른다. 파일 실패도 행으로 남기며 탐색/루트 접근 실패와 상한 초과는 collection_log에서 확인한다. Zone.Identifier는 `_motw` 아래 별도 파일로 보존하여 HGFS의 ADS 지원에 의존하지 않는다. 원본 ADS 없음은 ABSENT이며 다른 읽기 오류는 FAILED이다. 파일·탐색·깊이·용량 상한은 각 대상/사용자에 적용된다. 모듈 23의 bounded copy는 RawCopy로 우회하지 않는다. 기존 NTFS/활동 파일의 복사·잠금 우회 기능은 유지한다.
+
+모듈/설정/CSV 이름은 호환성을 위해 유지한다. 출력은 `23_scenario_artifacts/<Target>/<실제 사용자 라벨 또는 machine>/<원본 상대 경로>`다. 원본별 파일 경로·사본·acquisition 연결은 그대로 보존한다. 전체 볼륨 탐색과 공격 파일 조건 전용 판정은 제거했다. PC의 기존 phishing_downloads/winrar_temp/settlement 출력 이름은 downloads/temp/documents로 바뀌며 Documents 전체를 포함한다.
 
 ### 최종 증거 해시
 
@@ -584,3 +583,7 @@ CSV 열/순서/인코딩은 그대로다. system.json의 RequiredEvidence 배열
 system.json에 CollectionStatus(COMPLETE/PARTIAL/FAILED), CollectionExitCode(0/2/1), IntegrityStatus(REQUIRES_FINAL_MANIFEST_VERIFICATION)를 추가한다. CollectionStatus는 해시 직전 수집 상태이며 summary도 같은 제한을 명시한다. 최종화/해시 실패가 나면 메인 콘솔 OverallStatus=FAILED 및 종료 코드 1이 우선한다. **실패를 표시하려고 해시한 system.json/summary/log를 다시 쓰지 않는다.** manifest의 FAILED 행/미생성과 호스트 독립 검증을 함께 확인한다. 무결성 PASS와 필수 증거 완전성은 별개이다.
 
 계획된 외부 메모리 제외 및 선택 항목의 정상 ABSENT/UNSUPPORTED는 전체 실패로 집계하지 않는다. 일부 증거가 있어도 모듈 FAILED/PARTIAL 또는 필수 MISSING/REVIEW이면 PARTIAL/2이다. 실질 증거 없이 보고서만 생성되면 FAILED/1이다. 세부 인수 절차는 [acceptance.md](../tests/acceptance.md)에 있다.
+
+## 시스템 기준 정리 (1.2.0-skylogis)
+
+특정 공격 파일 조건과 전체 볼륨 후보 탐색을 제거했다. 기존 CSV 구조는 유지하지만 PC Target 출력 이름은 downloads/temp/documents이고 Documents 전체를 포함한다. Kind=Scenario 조건은 더 이상 지원하지 않으므로 코드와 설정을 함께 배포한다. 현재 정책은 [필수 증거 명세](required-evidence.md)를 따른다.
