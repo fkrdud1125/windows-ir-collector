@@ -92,7 +92,6 @@ function Get-SCThunderbirdWarning {
 
 # One target/user unit, reusing shared copy/log/CSV functions.
 function Invoke-SCTarget {
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter','Context',Justification='Consumed by synchronous collection closure.')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter','Limits',Justification='Consumed by synchronous collection closure.')]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter','Manifest',Justification='Consumed by synchronous collection closure.')]
     [CmdletBinding()]
@@ -100,6 +99,8 @@ function Invoke-SCTarget {
     $targetName=[string]$Target.Name
     $source='';$label='machine'
     if ($User) {$label=$User.FolderName}
+    $unit=[pscustomobject]@{Target=$targetName;Subject=$label;SourcePath=''}
+    $Context.ScenarioSources.Add($unit)
     Invoke-IRCollectionItem -ItemId 'FR-07' -ItemName ('scenario:'+$targetName) -Source ($targetName+':'+$label) -ScriptBlock {
         if ($targetName -notmatch '^[A-Za-z0-9_-]+$') {throw 'Scenario target Name must contain only letters, numbers, underscore or hyphen.'}
         switch ([string]$Target.Scope) {
@@ -114,6 +115,7 @@ function Invoke-SCTarget {
             'Machine' {$source=[Environment]::ExpandEnvironmentVariables([string]$Target.Path)}
             default {throw 'Scenario Scope must be User, Machine or Share.'}
         }
+        $unit.SourcePath=$source
         if ([string]::IsNullOrWhiteSpace($source)) {return @{Status='UNSUPPORTED';RecordCount=0;Reason=('NotSupported: configure verified path. '+[string]$Target.PathBasis)}}
         try {$source=Test-SCSourceRoot -Path $source -Context $Context}
         catch {
@@ -121,6 +123,7 @@ function Invoke-SCTarget {
             if ($code -eq 'NotFound') {return @{Status='ABSENT';RecordCount=0;Reason=('TargetAbsent: '+$source)}}
             throw
         }
+        $unit.SourcePath=$source
         $set=Get-SCFileSet -Root $source -Target $Target -Limits $Limits
         $issues=New-Object System.Collections.Generic.List[string]
         foreach ($problem in $set.Problems) {$issues.Add($problem)}

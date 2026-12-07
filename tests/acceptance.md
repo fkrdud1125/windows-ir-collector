@@ -81,3 +81,89 @@ PC 공통 항목 외에 다음을 확인한다.
 RawCopy 실행 직후 원래 파일명과 정규화된 결과명, USN/SDS ADS 추출 잔여 파일 및 acquisition 기록을 점검한다. 모의 검증만으로 UNC 직접 쓰기와 sparse journal 크기를 보증하지 않는다. 호스트의 manifest 검증 후 공유를 해제한다. 최종 결과와 manifest 별도 해시를 인수 기록에 보존하며 분석은 복제본으로 수행한다.
 
 Windows 11 회귀는 22631/26100 VM에서도 같은 Default/PC 절차를 수행한다. Default WinPmem 검증은 별도 승인된 시험 환경에서만 수행하며 이번 프로젝트 인수 조건과 분리한다.
+
+## 6193b21 후속 보완: 실행·증거 조건의 집중 시험
+
+**아래 모든 VM 항목은 미실행**이다. macOS PS7 모의 시험의 PASS를 이 표에 전사하지 않는다. Windows 10 22H2/19045와 Server 2022/20348 각각에서 결과를 별도로 기록한다. 표의 빈 결과는 미수행이며, 미지원/차단은 원인과 수동 보완 방법을 남긴다.
+
+| ID | 조건과 실제 확인 방법 | 합격 기준 | PC 결과 | DC 결과 |
+| --- | --- | --- | --- | --- |
+| V-01 | UNC의 읽기 전용 수집기와 별도 쓰기 UNC. 아래 프로세스 명령으로 실행 | 관리자 Desktop 5.1 x64, 원본 수집기/시스템 디스크 폴백 없음. 실제 시작 경로/Tools 버전/공유 종류 기록 | 미실행 | 미실행 |
+| V-02 | RawCopy 실행 파일 경로도 UNC인지 확인. 실제 C: MFT 및 USN을 수집 | tools.json 승인 해시 일치, UNC exe 시작 및 UNC 직접 출력 모두 성공. exit=0만으로 통과시키지 않음 | 미실행 | 미실행 |
+| V-03 | EVTX를 최종 UNC에서 Get-WinEvent로 열기 | 전체 export 파일이 읽힘. 실제 로그 있음/빈 로그/없는 채널을 구분, 비활성 정책 변경 없음 | 미실행 | 미실행 |
+| V-04 | 알려진 ADS 보유 무해한 파일과 ADS 없는 파일로 시나리오 복사 | 원본 ADS와 `_motw` 바이트 일치, sidecar/acquisition 연결. ZIP 본체만으로 MOTW 조건 통과 안 함 | 미실행 | 미실행 |
+| V-05 | 기존 USN의 논리 크기를 조회한 뒤 공유 수집 | `$J/$Max`가 따로 확보되고 RawCopy /AllAttr 잔여물/크기 확인. 4 GiB 초과 미시험이면 해당 하위 시험은 미실행 유지 | 미실행 | 미실행 |
+| V-06 | 260자 초과 원본·출력 경로 및 한글/공백. 복제 시험 VM의 무해한 파일만 사용 | 복사·manifest·필수 판정·호스트 verifier까지 전 과정 검증. 예외/잘림을 성공으로 기록하지 않음 | 미실행 | 미실행 |
+| V-07 | 알려진 여유 공간 부족, HGFS 여유 공간 미조회, 실행 중 공유 출력 오류를 각각 시험 | 부족은 사전 Stop/1, 미조회는 경고와 호스트 확인, 수집 중 오류는 PARTIAL/2 또는 FAILED/1. 로컬 폴백 없음 | 미실행 | 미실행 |
+| V-08 | 정확한 첨부 없음 + 다른 ZIP 있음 / 다른 사용자만 첨부 있음 | 이름 조건별·사용자별 MISSING 유지, 전체 PARTIAL/2. 기존 증거를 삭제하지 말고 시험 사본/설정 사용 | 미실행 | 해당 없음 |
+| V-09 | C: 성공·추가 시험 볼륨 실패, 사용자 A 성공·B 주 하이브 없음 | 원본별 결과 분리. 성공한 다른 볼륨/사용자가 누락을 가리지 않음 | 미실행 | 미실행 |
+| V-10 | 선택적 정상 미존재 / 필수 MISSING / 모듈 FAILED / 최종화 실패 | 아래 상태/코드 표와 일치. VMware 계획 제외만으로 실패 안 됨. 해시 이후 기존 파일 수정 없음 | 미실행 | 미실행 |
+
+### 실행 상태와 종료 코드 확보
+
+부모 관리자 5.1 창에서 별도 64비트 powershell.exe 프로세스를 사용한다. `$repo`, `$out`은 공통 준비에서 확인한 실제 UNC다. 출력 공유를 채우기 전에 용량을 확보한다.
+
+```powershell
+$ps51 = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+& $ps51 -NoLogo -NoProfile -File "$repo\Invoke-IRCollect.ps1" `
+    -Profile PC -CaseId 'LAB-PC-STATUS-001' -Operator 'tester' -OutputPath $out
+$runExitCode = $LASTEXITCODE
+$runExitCode
+# DC VM은 -Profile DC 및 별도 CaseId 사용
+```
+
+콘솔 `OverallStatus`, `$runExitCode`, 실제 결과 루트를 인수 기록에 남긴다. 별도 화면 기록은 수집기가 해시한 파일 안에 추가하지 않는다.
+
+| 상황 | 전체 상태/코드 |
+| --- | --- |
+| 실질 증거 확보, 필수 조건 모두 COLLECTED, 수집 FAILED/PARTIAL 없음 | COMPLETE / 0 |
+| 일부 실질 증거 확보 + 모듈 실패/부분 수집/필수 MISSING 또는 REVIEW | PARTIAL / 2 |
+| 실질 증거 없음(보고서만 있음), 사전 점검·최종화·해시 오류 | FAILED / 1 |
+| 계획된 VMware 메모리 제외, 선택 Prefetch/PCA/브라우저 등의 정상 ABSENT/UNSUPPORTED만 있음 | 이 사유만으로 상태 하락 없음 |
+
+메모리 계획 제외는 외부 획득 완료가 아니다. Windows Server의 Prefetch 미존재를 재현하기 위해 SysMain/정책을 켜지 않는다. 선택 항목이라도 실제 접근/복사 오류 FAILED/PARTIAL은 정상 미존재와 구별한다. 필수 증거가 아직 생성되지 않은 깨끗한 VM은 PARTIAL이 정상이며, COMPLETE를 만들려고 공격 코드를 실행하지 않는다.
+
+### RawCopy UNC 실행과 직접 출력 (V-02)
+
+1. 호스트의 실행 공유를 읽기 전용으로 제공하고 승인된 `tools\bin\RawCopy...exe`도 그 공유에 둔다. **게스트로 exe를 복사하지 않는다.** 관리자 창에서 실제 UNC 파일의 SHA-256과 tools.json을 대조한다.
+2. 전체 실행의 `system.json` Tools/ToolPrechecks 및 acquisition.Method=RawCopy를 확인한다. FileCopy 대체 성공을 RawCopy 통과로 보지 않는다. 실행 중 프로세스의 실제 ExecutablePath/CommandLine을 별도 관리자 창에서 읽을 수 있다.
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name LIKE 'RawCopy%'" |
+    Select-Object ProcessId,ExecutablePath,CommandLine
+```
+
+3. 짧은 실행으로 포착하지 못했다면 그것을 PASS로 적지 않는다. 이미 구성된 프로세스 이벤트 또는 큰 USN 복사 중 재확인한다. 원본 코드/도구 작업 디렉터리의 변경이 없고 `80_report\runtime`이 정리됐는지 확인한다.
+4. 실제 RawCopy의 `/OutputPath`가 결과 UNC 하위인지, 원래 파일명에서 MFT.bin 등의 정규화까지 성공했는지 확인한다. ADS는 `/AllAttr:1`으로 `$J`, `$Max`, `$SDS`가 별도로 남는지 확인한다. exit=0이더라도 기대 파일·크기·acquisition이 없으면 실패다.
+5. HGFS가 UNC 실행 또는 직접 쓰기를 지원하지 않으면 플랫폼/버전·오류를 기록하고 해당 조합은 미통과로 둔다. 로컬 임시 출력으로 우회한 결과를 이 시험의 통과로 표시하지 않는다. 다른 승인된 네트워크 공유로 재시험한 경우 별도 결과로 기록한다.
+
+### EVTX 공유폴더 출력 (V-03)
+
+전체 실행에서 `20_event_autorun\evtx`의 실제 파일명을 먼저 확인한다. Security/System/Application, Sysmon, 양 PowerShell, DC의 Directory Service 및 존재하는 DNS/DFSR 각각에서 export 로그와 사본을 대조한다.
+
+```powershell
+Get-ChildItem -LiteralPath "$root\20_event_autorun\evtx" -File | Select-Object Name,Length
+Get-WinEvent -Path "$root\20_event_autorun\evtx\System.evtx" -MaxEvents 1
+```
+
+빈 로그는 파일을 읽을 수 있는지와 EMPTY 기록을 별도로 확인한다. 위 MaxEvents 명령의 '이벤트 없음'만으로 손상 판정을 내리지 않는다. 라이브 로그는 계속 변하므로 읽은 이벤트 수가 뒤의 원본 조회와 완전히 같은지는 보증하지 않는다. 공유 export 오류는 다른 채널을 중단하지 않되 전체 상태에 반영돼야 한다.
+
+### MOTW, 긴 경로 및 대용량 (V-04~06)
+
+- 격리 VM의 무해한 시험 파일을 사용한다. 원본 ADS는 `Get-Content -LiteralPath '<시험 파일>' -Stream Zone.Identifier -Raw`로 읽고, `_motw` 사본과 **바이트/해시**를 대조한다. HGFS ADS 지원 대신 일반 sidecar로 보존되는지 확인한다. ADS 없음과 읽기 거부를 별개로 시험하고, 정확한 ZIP의 `RequireMOTW`만 MISSING으로 바뀌는지도 확인한다.
+- 대용량 수집 전 `fsutil usn queryjournal C:`를 읽기 전용으로 실행해 USN 상태/범위를 기록한다. 이는 원본 `$J` 전체 스트림 길이와 같은 값이라고 단정할 수 없다. RawCopy의 논리 출력 길이, 호스트 파일 길이, acquisition, 최종 해시 크기를 대조한다. 출력이 sparse로 유지되지 않을 수 있으므로 VM 디스크의 '실제 사용량'만큼만 공간을 예약하지 않는다.
+- **저널 크기를 늘리거나 저널을 재생성하지 않는다.** 이미 4 GiB를 초과하는 시험 저널이 없으면 해당 큰 USN 시험은 미실행으로 남긴다. 별도의 무해한 4 GiB 초과 파일 쓰기 성공은 매체 제한의 증거일 뿐, RawCopy USN 처리의 증거가 아니다.
+- 긴 경로는 시험 사본에서만 만든 한정 원본 Target과 긴 출력 UNC 각각으로 시험한다. 파일당/깊이 상한 내에 두고 출력 경로 전체 길이를 기록한다. PS5.1의 cmdlet/공유/도구별 제약으로 실패할 수 있으므로 최종 호스트 Verify-Evidence까지 확인해야 한다. 실패 시 짧은 새 출력 경로로 재수집하고 실패 결과도 보존한다. 정책·레지스트리를 바꿔 시험을 통과시키지 않는다.
+
+### 여유 공간과 공유 오류 (V-07)
+
+호스트의 실제 여유 공간을 소모해 시험하지 않는다. 수집기 **시험용 설정 사본**에서 MinimumFreeBytes를 알려진 실제 공간보다 크게 지정하면 사전 Stop/1을 안전하게 확인할 수 있다. 이 시험은 '공간 사전 점검'이며 실제 파일 시스템 disk-full 시험을 했다고 기록하지 않는다.
+
+HGFS가 여유 공간을 반환하지 않으면 precheck_free_space 경고와 호스트에서 확인한 실제 여유 공간을 남긴다. 미조회만으로 비메모리 수집을 실패 처리하지 않지만, 실행 중 쓰기 실패는 실패/부분 수집이어야 한다. 실행 중 오류는 별도의 제한된 시험 공유/쿼터 또는 호스트에서 준비한 실패 공유로만 시험하며 정상 증거 공유를 끊지 않는다. 최종 보고서/로그/manifest 저장까지 실패하면 FAILED/1일 수 있으며 manifest 없음도 실패 증거로 보존한다.
+
+### 필수 조건 및 해시 최종화 확인 (V-08~10)
+
+- `system.json.RequiredEvidence`의 Requirement뿐 아니라 Target/SourcePath/OutputFiles/Required를 비교한다. `COLLECTED`는 해당 설정 조건을 만족한 사본의 존재이며 침해 판정이 아니다. Thunderbird 비어 있지 않은 Inbox 조건만으로 특정 피싱 원문까지 확인했다고 기록하지 않는다.
+- EML 정확한 파일명이나 여러 피해 파일이 확정돼 있으면 파일별 조건 또는 MinimumCount를 설정한다. User 대상은 실제 FolderName에 대한 Subjects를 명시할 수 있다. 다른 사용자 성공은 누락 사용자를 대신하지 않아야 한다.
+- 해시 실패는 macOS에서 실제 파일 잠금으로 모의 검증했다. Windows에서 재시험할 때는 별도 시험 결과만 사용한다. 최종 해시 후 JSON/summary/log를 고쳐 FAILED를 써넣지 않는다. 파일 안의 CollectionStatus는 **해시 직전 수집 상태**, 콘솔/종료 코드와 manifest/독립 verifier가 최종화 성공의 근거다.
+- 인수 시 콘솔 종료 코드, 필수 조건 결과, FAILED 해시 행 여부, 독립 Verify-Evidence, 별도 보존한 manifest 해시를 함께 확인한다. PARTIAL/2도 파일 무결성 검증이 PASS일 수 있으므로 verifier PASS를 전체 COMPLETE와 혼동하지 않는다.

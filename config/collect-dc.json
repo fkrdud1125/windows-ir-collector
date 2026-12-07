@@ -33,7 +33,6 @@
           "*.log"
         ],
         "Recurse": false,
-        "Required": true,
         "PathBasis": "onprem-servers-dc-db-api §1.4 confirmed log path"
       },
       {
@@ -44,7 +43,6 @@
           "*.eml"
         ],
         "Recurse": true,
-        "Required": true,
         "PathBasis": "CONFIGURE: actual hMailServer Data location unconfirmed; do not assume default"
       },
       {
@@ -56,7 +54,6 @@
           "*"
         ],
         "Recurse": true,
-        "Required": true,
         "PathBasis": "D-38; resolve local Path via Get-SmbShare Finance on this DC"
       },
       {
@@ -69,16 +66,67 @@
           "*.csv"
         ],
         "Recurse": false,
-        "Required": true,
         "PathBasis": "CONFIGURE: stage5 dump/archive staging path not specified by SSOT"
       }
     ]
   },
   "RequiredEvidence": [
-    "Directory Service",
-    "scenario:hmail_logs",
-    "scenario:hmail_mailstore",
-    "scenario:finance",
-    "scenario:exfil_staging"
+    "Directory Service"
+  ],
+  "EvidenceConditions": [
+    {
+      "Name": "prefetch_optional",
+      "Kind": "File",
+      "Required": false,
+      "ItemId": "FR-06",
+      "LogItemPattern": "prefetch",
+      "OutputPattern": "22_activity\\system\\prefetch\\*.pf"
+    },
+    {
+      "Name": "hmail_logs",
+      "Kind": "Scenario",
+      "Required": true,
+      "Target": "hmail_logs",
+      "FileNames": [
+        "*.log"
+      ]
+    },
+    {
+      "Name": "hmail_message",
+      "Kind": "Scenario",
+      "Required": true,
+      "Target": "hmail_mailstore",
+      "FileNames": [
+        "*.eml"
+      ]
+    },
+    {
+      "Name": "finance_named_file",
+      "Kind": "Scenario",
+      "Required": true,
+      "Target": "finance",
+      "FileNames": [
+        "모기업_결산_202612.xlsx",
+        "모기업_결산_202612.xlsx.SKYLOCK"
+      ]
+    },
+    {
+      "Name": "finance_victim",
+      "Kind": "Scenario",
+      "Required": true,
+      "Target": "finance",
+      "FileNames": [
+        "*.SKYLOCK"
+      ]
+    },
+    {
+      "Name": "exfil_archive",
+      "Kind": "Scenario",
+      "Required": true,
+      "Target": "exfil_staging",
+      "FileNames": [
+        "*.zip"
+      ]
+    }
   ]
 }

@@ -14,6 +14,8 @@
 
 PC/DC는 WinPmem을 실행하지 않습니다. 실행 전 VMware 메모리 포함 스냅샷과 디스크 증거를 별도로 확보하며, 수집기는 그 완료 여부를 검증하지 않습니다. 기존 WinPmem 기능은 `-Profile Default`에 남아 있습니다.
 
+전체 상태는 COMPLETE(0), PARTIAL(2), FAILED(1)입니다. 필수 파일 누락이나 모듈 실패는 PARTIAL, 사전 점검·최종화·해시 오류는 FAILED로 종료합니다. JSON/summary는 해시 직전 상태이므로 콘솔 종료 코드와 최종 manifest/독립 검증도 확인합니다.
+
 실행 전 확인할 사항:
 
 - 승인된 RawCopy를 호스트에서 준비하고 `config/tools.json` 해시를 검증합니다. 피해 VM에서 다운로드하지 않습니다.
@@ -21,4 +23,4 @@ PC/DC는 WinPmem을 실행하지 않습니다. 실행 전 VMware 메모리 포�
 - `collect-dc.json`의 빈 hMailServer 메일 저장소/덤프 스테이징 경로를 확인합니다. Finance 로컬 경로는 DC의 `Get-SmbShare Finance`로 조회합니다. 빈 경로는 수집하지 않고 누락으로 보고합니다.
 - 용량/파일 수 제한과 필수 증거 목록을 검토합니다. 수집 결과만으로 침해 여부나 전체 메일 확보 여부를 확정하지 않습니다.
 
-[실행 안내서](docs/실행안내서.md) · [산출물 명세](docs/output-structure.md) · [테스트](tests/README.md) · [VM 인수 검증](tests/acceptance.md) · [변경 결과 보고서](docs/skylogis-implementation-report.md)
+[실행 안내서](docs/실행안내서.md) · [산출물 명세](docs/output-structure.md) · [테스트](tests/README.md) · [VM 인수 검증](tests/acceptance.md) · [후속 변경 결과](docs/skylogis-follow-up-report.md) · [필수 증거 조건](docs/required-evidence.md) · [VM 경로 확인](docs/vm-path-checks.md) · [6193b21 구현 보고서](docs/skylogis-implementation-report.md)

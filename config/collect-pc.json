@@ -20,7 +20,6 @@
           "*"
         ],
         "Recurse": true,
-        "Required": true,
         "PathBasis": "Standard candidate; actual profile/mail redirection must be confirmed from profiles.ini/prefs.js"
       },
       {
@@ -35,7 +34,6 @@
           "skylogis*.zip"
         ],
         "Recurse": true,
-        "Required": true,
         "PathBasis": "D-03; stage2; redirected Downloads requires configuration"
       },
       {
@@ -50,7 +48,6 @@
           "skylogis_stage2_marker.txt"
         ],
         "Recurse": true,
-        "Required": true,
         "PathBasis": "stage2 §3/5; only matching extraction paths or marker"
       },
       {
@@ -61,15 +58,96 @@
           "*"
         ],
         "Recurse": true,
-        "Required": true,
         "PathBasis": "onprem-workstation-sky-pc01 §5; includes .SKYLOCK and README_SKYLOCK.txt"
       }
     ]
   },
-  "RequiredEvidence": [
-    "scenario:thunderbird",
-    "scenario:phishing_downloads",
-    "scenario:winrar_temp",
-    "scenario:settlement"
+  "RequiredEvidence": [],
+  "EvidenceConditions": [
+    {
+      "Name": "prefetch_winrar",
+      "Kind": "File",
+      "Required": true,
+      "ItemId": "FR-06",
+      "LogItemPattern": "prefetch",
+      "OutputPattern": "22_activity\\system\\prefetch\\WINRAR.EXE-*.pf"
+    },
+    {
+      "Name": "prefetch_cmd",
+      "Kind": "File",
+      "Required": true,
+      "ItemId": "FR-06",
+      "LogItemPattern": "prefetch",
+      "OutputPattern": "22_activity\\system\\prefetch\\CMD.EXE-*.pf"
+    },
+    {
+      "Name": "prefetch_powershell",
+      "Kind": "File",
+      "Required": true,
+      "ItemId": "FR-06",
+      "LogItemPattern": "prefetch",
+      "OutputPattern": "22_activity\\system\\prefetch\\POWERSHELL.EXE-*.pf"
+    },
+    {
+      "Name": "phishing_zip",
+      "Kind": "Scenario",
+      "Required": true,
+      "Target": "phishing_downloads",
+      "FileNames": [
+        "2025년 12월 결산 제출 패키지.zip"
+      ]
+    },
+    {
+      "Name": "phishing_zip_motw",
+      "Kind": "Scenario",
+      "Required": true,
+      "Target": "phishing_downloads",
+      "FileNames": [
+        "2025년 12월 결산 제출 패키지.zip"
+      ],
+      "RequireMOTW": true
+    },
+    {
+      "Name": "received_mail_store",
+      "Kind": "Scenario",
+      "Required": true,
+      "Target": "thunderbird",
+      "RelativePatterns": [
+        "Profiles\\*\\Mail\\*\\Inbox",
+        "Profiles\\*\\ImapMail\\*\\INBOX",
+        "Profiles\\*\\Mail\\*\\cur\\*",
+        "Profiles\\*\\Mail\\*\\new\\*",
+        "Profiles\\*\\ImapMail\\*\\cur\\*",
+        "Profiles\\*\\ImapMail\\*\\new\\*",
+        "*.eml"
+      ]
+    },
+    {
+      "Name": "stage2_marker",
+      "Kind": "Scenario",
+      "Required": true,
+      "Target": "winrar_temp",
+      "FileNames": [
+        "skylogis_stage2_marker.txt"
+      ]
+    },
+    {
+      "Name": "settlement_victim",
+      "Kind": "Scenario",
+      "Required": true,
+      "Target": "settlement",
+      "FileNames": [
+        "*.SKYLOCK"
+      ]
+    },
+    {
+      "Name": "settlement_note",
+      "Kind": "Scenario",
+      "Required": true,
+      "Target": "settlement",
+      "FileNames": [
+        "README_SKYLOCK.txt"
+      ]
+    }
   ]
 }

@@ -72,7 +72,10 @@ function Merge-IRConfig {
     param([object]$Base, [object]$Overlay)
     foreach ($property in $Overlay.PSObject.Properties) {
         $existing = $Base.PSObject.Properties[$property.Name]
-        if ($existing -and $property.Name -in 'EventChannels', 'RequiredEvidence') {
+        if ($existing -and $property.Name -eq 'EvidenceConditions') {
+            $existing.Value = @($existing.Value) + @($property.Value)
+        }
+        elseif ($existing -and $property.Name -in 'EventChannels', 'RequiredEvidence') {
             $existing.Value = @(@($existing.Value) + @($property.Value) | Select-Object -Unique)
         }
         elseif ($existing -and $existing.Value -is [pscustomobject] -and $property.Value -is [pscustomobject]) {
@@ -156,10 +159,13 @@ function New-IRContext {
         Profile       = $CollectionProfile
         HostRole      = $(if ($Precheck) { $Precheck.Environment.HostRole } else { 'Unknown' })
         Precheck      = $Precheck
-        ScriptVersion = '1.1.0-skylogis'
+        ScriptVersion = '1.1.1-skylogis'
         EndTime_UTC   = ''
         SystemInfo    = $null
         MemoryReason  = ''
+        CollectionStatus = 'FAILED'
+        ExitCode      = 1
+        ScenarioSources = (New-Object System.Collections.Generic.List[object])
         RequiredEvidence = @()
         DisabledModules = @()
         StartTime     = $start

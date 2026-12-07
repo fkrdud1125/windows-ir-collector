@@ -27,6 +27,7 @@ function Export-IRCaseInfo {
             CollectStart_UTC=$Context.StartTime_UTC;CollectStart_Local=(ConvertTo-IRLocalString -DateTime $Context.StartTime)
             CollectEnd_UTC='';CollectEnd_Local='';Tools=@();ToolPrechecks=@()
             MemoryAcquisition=[pscustomobject]@{ExternalPlanned=[bool]$Context.Config.Memory.ExternalAcquisition;ExternalVerified=$false;Completed=$false;Reason=''}
+            CollectionStatus='FAILED';CollectionExitCode=1;IntegrityStatus='REQUIRES_FINAL_MANIFEST_VERIFICATION'
             RequiredEvidence=@();MetadataWarnings=@($problems.ToArray())
         }
     }
@@ -39,6 +40,8 @@ function Export-IRCaseInfo {
         $memory=[IO.File]::ReadAllText($memoryMeta) | ConvertFrom-Json -ErrorAction Stop
         $system.MemoryAcquisition.Completed=[bool]$memory.Completed
     }
+    $system.CollectionStatus=$Context.CollectionStatus
+    $system.CollectionExitCode=$Context.ExitCode
     $system.RequiredEvidence=@($Context.RequiredEvidence)
     if ($Context.EndTime_UTC) {
         $system.CollectEnd_UTC=$Context.EndTime_UTC

@@ -89,7 +89,10 @@
     "Secure_SDS.bin",
     "SAM",
     "SECURITY",
-    "DEFAULT"
+    "DEFAULT",
+    "netstat_txt",
+    "tasklist_txt",
+    "get_process_txt"
   ],
   "ScenarioArtifacts": {
     "MaxFiles": 5000,
@@ -98,5 +101,33 @@
     "MaxFileBytes": 8589934592,
     "MaxTotalBytes": 34359738368,
     "Targets": []
-  }
+  },
+  "EvidenceConditions": [
+    {
+      "Name": "amcache_main",
+      "Kind": "File",
+      "Required": true,
+      "ItemId": "FR-06",
+      "LogItemPattern": "amcache",
+      "OutputPattern": "22_activity\\system\\amcache\\Amcache.hve"
+    },
+    {
+      "Name": "ntuser_main_per_user",
+      "Kind": "File",
+      "Required": true,
+      "ItemId": "FR-05",
+      "LogItemPattern": "NTUSER.DAT (*)",
+      "SourcePattern": "*\\NTUSER.DAT",
+      "OutputPattern": "21_ntfs_registry\\users\\*\\NTUSER.DAT"
+    },
+    {
+      "Name": "usrclass_main_per_user",
+      "Kind": "File",
+      "Required": true,
+      "ItemId": "FR-05",
+      "LogItemPattern": "UsrClass.dat (*)",
+      "SourcePattern": "*\\UsrClass.dat",
+      "OutputPattern": "21_ntfs_registry\\users\\*\\UsrClass.dat"
+    }
+  ]
 }

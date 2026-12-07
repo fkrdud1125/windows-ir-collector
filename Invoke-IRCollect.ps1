@@ -10,6 +10,7 @@ param(
 )
 Set-StrictMode -Version 2.0
 $ErrorActionPreference='Stop'
+try {
 foreach ($m in 'Log','Tools','Common','Precheck') { Import-Module (Join-Path $PSScriptRoot "lib\$m.psm1") -Force -DisableNameChecking }
 $config=Get-IRConfig -Name Collect -RepoRoot $PSScriptRoot -Profile $CollectionProfile
 $tools=Get-IRConfig -Name Tools -RepoRoot $PSScriptRoot
@@ -73,5 +74,13 @@ finally {
 }
 # Finalization is mandatory: finalize system/logs/summary, then hash all final files; never log after hashing.
 & { param($file,$context) . $file; Invoke-IRModule -Context $context } (Join-Path $PSScriptRoot 'modules\80_Report.ps1') $ctx
-Write-Information ('Collection finalized: '+$ctx.OutputRoot) -InformationAction Continue
+Write-Information ('OverallStatus={0}; ExitCode={1}; Output={2}' -f $ctx.CollectionStatus,$ctx.ExitCode,$ctx.OutputRoot) -InformationAction Continue
 $ctx.OutputRoot
+exit $ctx.ExitCode
+}
+catch {
+    # Console/exit code only: never modify frozen report/log files after hash failure.
+    Write-Warning ('OverallStatus=FAILED; ExitCode=1; '+$_.Exception.Message)
+    Write-Error -ErrorRecord $_ -ErrorAction Continue
+    exit 1
+}

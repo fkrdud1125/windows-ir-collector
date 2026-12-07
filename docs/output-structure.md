@@ -574,4 +574,13 @@ EvidenceId는 날짜/호스트/RunId 임의 부분/일련번호로 구성한다.
 
 최종화 순서는 사건 종료 정보 갱신 → summary/collection_log/acquisition 저장 → 로그 쓰기 봉인 → 모든 최종 파일 열거 및 SHA-256 → manifest 저장이다. manifest 자신은 제외하며 이후 대상 파일을 쓰지 않는다. 봉인 이후 로그 쓰기는 오류이다. manifest가 이미 있으면 재최종화를 거부한다. 호스트 독립 검증 및 manifest 별도 인수 기록은 [실행 안내서](실행안내서.md)를 따른다.
 
-필수 증거는 RequiredEvidence의 항목을 로그와 대조하여 COLLECTED/REVIEW/MISSING으로 표시한다. 일부 파일 확보는 폴더 전체나 특정 악성 파일의 확보를 보증하지 않는다. 이 요약은 침해 여부 판정이 아니다. 기존 개발용 모듈 제외와 프로젝트 메모리 정책 제외는 이유를 구분하고 계획 제외를 FAILED로 집계하지 않는다.
+1.1.0의 필수 증거는 RequiredEvidence의 항목을 로그와 대조하여 COLLECTED/REVIEW/MISSING으로 표시한다. 1.1.1의 강화된 판정은 아래 확장을 따른다. 일부 파일 확보는 폴더 전체나 특정 악성 파일의 확보를 보증하지 않는다. 이 요약은 침해 여부 판정이 아니다. 기존 개발용 모듈 제외와 프로젝트 메모리 정책 제외는 이유를 구분하고 계획 제외를 FAILED로 집계하지 않는다.
+
+
+## 후속 확장 (1.1.1-skylogis)
+
+CSV 열/순서/인코딩은 그대로다. system.json의 RequiredEvidence 배열은 기존 Requirement/Status/MatchingItems/AcquiredItems에 Required/Target/SourcePath/OutputFiles/Reason을 추가한다. 하나의 Requirement라도 원본 볼륨·사용자별로 여러 결과가 있을 수 있다. Target/SourcePath를 함께 식별자로 읽는다. 기존 문자열과 EvidenceConditions 파일 조건을 모두 평가한다. 조건 형식과 PC/DC 정책은 [필수 증거 명세](required-evidence.md)를 따른다.
+
+system.json에 CollectionStatus(COMPLETE/PARTIAL/FAILED), CollectionExitCode(0/2/1), IntegrityStatus(REQUIRES_FINAL_MANIFEST_VERIFICATION)를 추가한다. CollectionStatus는 해시 직전 수집 상태이며 summary도 같은 제한을 명시한다. 최종화/해시 실패가 나면 메인 콘솔 OverallStatus=FAILED 및 종료 코드 1이 우선한다. **실패를 표시하려고 해시한 system.json/summary/log를 다시 쓰지 않는다.** manifest의 FAILED 행/미생성과 호스트 독립 검증을 함께 확인한다. 무결성 PASS와 필수 증거 완전성은 별개이다.
+
+계획된 외부 메모리 제외 및 선택 항목의 정상 ABSENT/UNSUPPORTED는 전체 실패로 집계하지 않는다. 일부 증거가 있어도 모듈 FAILED/PARTIAL 또는 필수 MISSING/REVIEW이면 PARTIAL/2이다. 실질 증거 없이 보고서만 생성되면 FAILED/1이다. 세부 인수 절차는 [acceptance.md](../tests/acceptance.md)에 있다.

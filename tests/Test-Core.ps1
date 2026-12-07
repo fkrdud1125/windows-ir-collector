@@ -124,6 +124,13 @@ try {
         Invoke-SCTarget -Target $target -User $null -Context $ctx -Limits $limits -Manifest $records
         Assert-True ($records.Count -eq 1 -and $records[0].Status -eq 'SUCCESS' -and $records[0].SHA256.Length -eq 64) 'Scenario copy/metadata/hash failed.'
         Assert-True ($records[0].ZoneIdentifierStatus -eq 'SUCCESS' -and [IO.File]::ReadAllText((Resolve-IROutputPath $records[0].ZoneIdentifierFile)) -match 'ZoneId=3') 'MOTW sidecar lost content.'
+        Assert-True ($ctx.ScenarioSources.Count -eq 1 -and $ctx.ScenarioSources[0].SourcePath -eq $scenarioRoot) 'Actual scenario source unit was not retained.'
+        . (Join-Path $repo 'modules\80_Report.ps1')
+        $condition=[pscustomobject]@{Name='actual_fixture';Kind='Scenario';Required=$true;Target='fixture';FileNames=@('*.txt');RequireMOTW=$true}
+        $acquired=@(Import-Csv -LiteralPath (Resolve-IROutputPath '80_report\acquisition.csv'))
+        $collectedLog=@(Import-Csv -LiteralPath (Resolve-IROutputPath '80_report\collection_log.csv'))
+        $actual=@(Get-IRScenarioConditionResult $ctx $condition $records.ToArray() $acquired $collectedLog)
+        Assert-True ($actual.Count -eq 1 -and $actual[0].Status -eq 'COLLECTED') 'Actual scenario copy/MOTW/acquisition did not satisfy bound condition.'
         $target.Name='size_bound';$limits.MaxFileBytes=1
         $records=New-Object System.Collections.Generic.List[object]
         Invoke-SCTarget -Target $target -User $null -Context $ctx -Limits $limits -Manifest $records
@@ -134,11 +141,13 @@ try {
     # Event System and SYSTEM hive must remain distinct required evidence (case-sensitive identities).
     & {
         . (Join-Path $repo 'modules\80_Report.ps1')
-        $probe=[pscustomobject]@{Config=[pscustomobject]@{RequiredEvidence=@('System','SYSTEM');EventChannels=@('System')}}
+        $probe=[pscustomobject]@{OutputRoot=$ctx.OutputRoot;Config=[pscustomobject]@{RequiredEvidence=@('System','SYSTEM');EventChannels=@('System')}}
         $fake=@([pscustomobject]@{ItemId='FR-05';ItemName='SYSTEM hive';Source='C:\Windows\SYSTEM';OutputFile='21_ntfs_registry\hives\SYSTEM';Status='SUCCESS';RecordCount=1})
+        [void](Export-IRText -RelativePath '21_ntfs_registry\hives\SYSTEM' -Text 'mock hive')
         $required=@(Get-IRRequiredEvidenceResult -Context $probe -Log $fake)
         Assert-True ($required[0].Status -eq 'MISSING' -and $required[1].Status -eq 'COLLECTED') 'Hive incorrectly satisfied missing System event log.'
         $emptyLog=@([pscustomobject]@{ItemId='FR-04';ItemName='System';Source='System';Status='EMPTY';RecordCount=0;OutputFile='20_event_autorun\evtx\System.evtx'})
+        [void](Export-IRText -RelativePath '20_event_autorun\evtx\System.evtx' -Text '')
         $emptyRequired=@(Get-IRRequiredEvidenceResult -Context $probe -Log $emptyLog)
         Assert-True ($emptyRequired[0].Status -eq 'COLLECTED') 'Successfully exported empty EVTX was reported missing.'
 
@@ -173,6 +182,7 @@ try {
     & (Join-Path $PSScriptRoot 'Verify-Evidence.ps1') -Root $reportContext.OutputRoot
     $system=[IO.File]::ReadAllText((Resolve-IROutputPath '00_case\system.json')) | ConvertFrom-Json
     Assert-True ($system.CollectEnd_UTC -and $system.Profile -eq 'DC' -and -not $system.MemoryAcquisition.ExternalVerified -and -not $system.MemoryAcquisition.Completed) 'Final metadata claimed unverified VMware completion.'
+    Assert-True ($system.CollectionStatus -eq 'FAILED' -and $system.CollectionExitCode -eq 1 -and $system.IntegrityStatus -eq 'REQUIRES_FINAL_MANIFEST_VERIFICATION') 'Reports-only run or pre-hash status qualification incorrect.'
     Assert-True ($system.RequiredEvidence.Count -gt 0 -and @($system.RequiredEvidence | Where-Object {$_.Status -eq 'MISSING'}).Count -gt 0) 'Required evidence omissions were not reported.'
     "PASS: $script:assertions core regression assertions; runtime=$($PSVersionTable.PSVersion). Windows integration is a separate VM gate."
 } finally {
