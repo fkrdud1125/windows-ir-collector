@@ -54,6 +54,19 @@ function Get-SCFileSet {
     @{Files=$files.ToArray();Problems=$problems.ToArray()}
 }
 
+# Keep sidecars short even when Thunderbird storage names approach Windows path limits.
+# The unchanged manifest links this deterministic output to its full original SourcePath.
+function Get-SCZoneRelativePath {
+    param([string]$TargetName,[string]$Label,[string]$RelativePath)
+    if ($RelativePath.Length -le 64) {
+        return Join-Path ('23_scenario_artifacts\_motw\{0}\{1}' -f $TargetName,$Label) ($RelativePath+'.Zone.Identifier')
+    }
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try {$key=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($RelativePath)))).Replace('-','').ToLowerInvariant()}
+    finally {$sha.Dispose()}
+    return ('23_scenario_artifacts\_motw\{0}\{1}\_long\{2}.Zone.Identifier' -f $TargetName,$Label,$key)
+}
+
 # Copy Zone.Identifier as independent bytes, so HGFS ADS support is not required.
 function Copy-SCZoneIdentifier {
     param([string]$Source,[string]$RelativeDestination)
@@ -142,10 +155,9 @@ function Invoke-SCTarget {
                 catch {$row.Status='PARTIAL';$row.ErrorReason='QueryFailed: SHA256';$issues.Add('Copy hash failed: '+$file.FullName)}
             } else {$row.ErrorReason=$result.ErrorCode;$issues.Add($file.FullName+': '+$result.Message)}
             # Separate namespace prevents sidecar collisions with an acquired .Zone.Identifier filename.
-            $zoneRelative=Join-Path ('23_scenario_artifacts\_motw\{0}\{1}' -f $targetName,$label) ($relative+'.Zone.Identifier')
-            $zoneParent=Split-Path -Path $zoneRelative -Parent
-            if (-not (New-IROutputDirectory -RelativePath $zoneParent)) {throw 'Cannot create MOTW output directory.'}
-            $zone=Copy-SCZoneIdentifier -Source $sourceFile -RelativeDestination $zoneRelative
+            $zoneRelative=Get-SCZoneRelativePath -TargetName $targetName -Label $label -RelativePath $relative
+            try {$zone=Copy-SCZoneIdentifier -Source $sourceFile -RelativeDestination $zoneRelative}
+            catch {$zone=@{Status='FAILED';OutputFile='';Reason=$_.Exception.Message;ErrorCode=(Get-IRErrorCode $_)}}
             $row.ZoneIdentifierFile=$zone.OutputFile;$row.ZoneIdentifierStatus=$zone.Status
             if ($zone.Status -eq 'FAILED') {$issues.Add($file.FullName+': MOTW '+$zone.Reason);$row.ErrorReason=(@($row.ErrorReason,$zone.ErrorCode) | Where-Object {$_}) -join '; ';if ($row.Status -eq 'SUCCESS') {$row.Status='PARTIAL'}}
             $Manifest.Add([pscustomobject]$row)

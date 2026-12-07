@@ -101,7 +101,7 @@
 │   ├─ scenario_files.csv                            파일 메타데이터·사본 SHA-256·MOTW 상태
 │   ├─ <대상명>\<사용자폴더 또는 machine>\<상대경로>    확보한 원본 내용의 사본
 │   └─ _motw\<대상명>\<사용자폴더 또는 machine>\
-│       └─ <상대경로>.Zone.Identifier                 ADS를 독립 바이트 파일로 저장
+│       └─ <상대경로 또는 경로 SHA256>.Zone.Identifier  ADS를 독립 바이트 파일로 저장
 │
 ├─ 30_memory\                                        FR-03 (Default만; PC/DC는 VMware 별도 획득)
 │   ├─ memory.raw                                    Default에서 WinPmem으로 확보한 이미지
@@ -587,3 +587,6 @@ system.json에 CollectionStatus(COMPLETE/PARTIAL/FAILED), CollectionExitCode(0/2
 ## 시스템 기준 정리 (1.2.0-skylogis)
 
 특정 공격 파일 조건과 전체 볼륨 후보 탐색을 제거했다. 기존 CSV 구조는 유지하지만 PC Target 출력 이름은 downloads/temp/documents이고 Documents 전체를 포함한다. Kind=Scenario 조건은 더 이상 지원하지 않으므로 코드와 설정을 함께 배포한다. 현재 정책은 [필수 증거 명세](required-evidence.md)를 따른다.
+
+
+1.2.2: 모듈 23 MOTW의 원본 상대 경로가 64자를 넘으면 상대 경로 UTF-8 바이트의 SHA256을 `_long` 하위 sidecar 파일명으로 사용한다. 대상/사용자별 디렉터리는 유지하며 scenario_files.csv의 SourcePath와 ZoneIdentifierFile로 대응한다. 짧은 상대 경로는 기존 배치를 유지한다. MOTW 오류는 해당 파일의 PARTIAL/FAILED 사유로 남기고 이후 파일을 계속 수집한다. 본문 파일명과 CSV 열은 바꾸지 않는다.

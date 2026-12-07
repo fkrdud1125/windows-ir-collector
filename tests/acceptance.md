@@ -189,3 +189,14 @@ HGFS가 여유 공간을 반환하지 않으면 precheck_free_space 경고와 �
 3. arp.csv의 빈 MAC을 원본 Get-NetNeighbor의 LinkLayerAddress/State와 대조한다. 원본 속성이 있지만 비어 있는 경우 NotApplicable로 보존하며, 조회 오류·속성 누락은 숨기지 않는다.
 4. 무해한 ADS 보유/미보유 파일과 기존 hMail/Finance를 확인한다. 본체와 MOTW 상태를 구분하고 sidecar 원문 바이트·해시, 1MiB 상한, 접근 거부를 검증한다. 실제 접근 거부를 재현하지 못하면 미실행으로 남긴다.
 5. 최종 상태/종료 코드와 필수 증거 판정, 호스트 Verify-Evidence를 확인한다. 이 수정본에 대한 실제 DC 결과는 아직 기록하지 않았다.
+
+
+### 1.2.2 PC 재시험 — 대기
+
+운영자 LAB-PC-001(1.2.1)은 PARTIAL/2였고 Thunderbird 57개 이후 MOTW 폴더 생성 오류로 대상 수집이 중단됐다. 제공 ZIP의 해시 대상 531개는 전부 일치했다. 이는 수정본 통과 결과가 아니다.
+
+수정본은 LAB-PC-002 등 새 CaseId로 PC 전체 수집을 실행한다. Thunderbird 깊은 storage 경로 뒤쪽 파일까지 scenario_files.csv에 원본 경로와 상태가 남는지 확인한다. 긴 상대 경로의 MOTW 출력은 `_motw/<대상>/<사용자>/_long/<경로 SHA256>.Zone.Identifier`이고 CSV에서 원본을 추적한다. 실제 ADS가 존재하는 무해한 시험 파일도 별도로 확인한다. 오류 주입 시 한 파일의 MOTW 실패가 PARTIAL로 기록되고 다음 파일이 계속 수집되어야 한다. 최종 evidence_hashes.csv와 ZIP 바이트를 다시 검증한다.
+
+미로드 localadmin 하이브의 실시간 값 조회 및 Documents reparse point 건너뛰기는 이번 수정 범위가 아니며 PARTIAL로 계속 표시될 수 있다. 오프라인 하이브 사본 확보와 실시간 값 조회 완료는 구분한다. 재분석 지점을 따라가거나 원본 하이브를 reg load하지 않는다.
+
+macOS PS7.4.6: 144개 회귀 assertion, 29개 소스 구문/인코딩 및 기존 ADS/ARP/UInt64 fixture 검증 통과. Windows 5.1/HGFS/실제 깊은 경로·ADS 재시험은 미실행이다.

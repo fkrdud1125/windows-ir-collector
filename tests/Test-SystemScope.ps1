@@ -94,6 +94,32 @@ try {
         $log=@(Import-Csv -LiteralPath (Resolve-IROutputPath '80_report\collection_log.csv'))
         Assert-True (@($log | Where-Object {$_.ItemName -eq 'scenario:denied' -and $_.Status -eq 'FAILED'}).Count -eq 1) 'Copy failure absent from collection log.'
     }
+    # Deep Thunderbird source names must not be repeated in the MOTW destination.
+    $longRelative=('Profiles\profile\storage\default\'+('x'*180)+'\idb\data.sqlite')
+    $zone=Get-SCZoneRelativePath -TargetName thunderbird -Label alice -RelativePath $longRelative
+    Assert-True ($zone.Length -lt 140 -and $zone -match '[0-9a-f]{64}\.Zone\.Identifier$') 'MOTW destination grows with source path.'
+    Assert-True ($zone -eq (Get-SCZoneRelativePath thunderbird alice $longRelative)) 'MOTW mapping is unstable.'
+    Assert-True ($zone -ne (Get-SCZoneRelativePath thunderbird alice ($longRelative+'2'))) 'Different source paths collide.'
+    Assert-True ($zone -ne (Get-SCZoneRelativePath thunderbird bob $longRelative)) 'Different users share a MOTW destination.'
+    $key=([regex]::Match($zone,'[0-9a-f]{64}')).Value
+    Assert-True ($zone -ne (Get-SCZoneRelativePath thunderbird alice $key)) 'Literal short source name collides with a compact sidecar.'
+    & {
+        $script:zoneAttempts=0
+        function Copy-SCZoneIdentifier {
+            param($Source,$RelativeDestination)
+            $script:zoneAttempts++
+            if ($script:zoneAttempts -eq 1) {throw [IO.IOException]'fixture sidecar directory failure'}
+            return @{Status='ABSENT';OutputFile='';Reason='';ErrorCode='TargetAbsent'}
+        }
+        $target=[pscustomobject]@{Name='sidecar_failure';Scope='Machine';Path=$root;Patterns=@('*');Recurse=$true;PathBasis='fixture'}
+        Invoke-SCTarget -Target $target -User $null -Context $ctx -Limits $limits -Manifest $manifest
+        $rows=@($manifest | Where-Object Target -eq sidecar_failure)
+        Assert-True ($rows.Count -eq 5 -and $script:zoneAttempts -eq 5) 'MOTW failure aborted remaining source files.'
+        Assert-True (@($rows | Where-Object {$_.Status -eq 'PARTIAL' -and $_.ZoneIdentifierStatus -eq 'FAILED'}).Count -eq 1) 'MOTW failure hidden from manifest.'
+        Assert-True (@($rows | Where-Object Status -eq SUCCESS).Count -eq 4) 'Later source files did not complete.'
+        $log=@(Import-Csv -LiteralPath (Resolve-IROutputPath '80_report\collection_log.csv'))
+        Assert-True (@($log | Where-Object {$_.ItemName -eq 'scenario:sidecar_failure' -and $_.Status -eq 'PARTIAL' -and $_.RecordCount -eq 5}).Count -eq 1) 'Copied count lost on MOTW failure.'
+    }
     # Entire configured EVTX channels must be exported without filename, ID or time filters.
     . (Join-Path $repo 'modules\20_EventAutorun.ps1')
     [void](New-IROutputDirectory -RelativePath '20_event_autorun\evtx')
