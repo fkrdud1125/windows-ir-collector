@@ -33,17 +33,17 @@
           "*.log"
         ],
         "Recurse": false,
-        "PathBasis": "onprem-servers-dc-db-api §1.4 confirmed log path"
+        "PathBasis": "Project document and user-provided DC VM output: hMailServer INI LogFolder and directory confirmed"
       },
       {
         "Name": "hmail_mailstore",
         "Scope": "Machine",
-        "Path": "",
+        "Path": "C:\\Program Files (x86)\\hMailServer\\Data",
         "Patterns": [
           "*.eml"
         ],
         "Recurse": true,
-        "PathBasis": "CONFIGURE: actual hMailServer Data location unconfirmed; do not assume default"
+        "PathBasis": "User-provided DC VM output: hMailServer INI DataFolder, directory access and skylogis.co mailbox .eml confirmed"
       },
       {
         "Name": "finance",
@@ -54,7 +54,7 @@
           "*"
         ],
         "Recurse": true,
-        "PathBasis": "D-38; resolve local Path via Get-SmbShare Finance on this DC"
+        "PathBasis": "D-38; user-provided Get-SmbShare Finance output confirms C:\\Finance; retain runtime share Path resolution"
       },
       {
         "Name": "exfil_staging",

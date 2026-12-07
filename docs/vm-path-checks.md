@@ -1,6 +1,6 @@
 # VM에서 확인할 증거 경로
 
-2026-12-07 KST 문서 재확인 결과이다. 아래 명령은 **운영자가 Windows VM에서 수행할 읽기 전용 확인 절차이며 이번에 실행한 결과가 아니다.** 확인 결과와 수정한 설정의 해시는 사건 인수 기록에 남긴다. 최종화된 수집 결과 안의 설정/보고서를 수정하지 않는다.
+프로젝트 문서 재확인 및 이후 사용자가 제공한 VM 조회 결과를 구분해 기록한다. 아래 명령은 **운영자가 Windows VM에서 수행할 읽기 전용 확인 절차이며 에이전트가 VM에서 실행한 결과가 아니다.** 확인 결과와 수정한 설정의 해시는 사건 인수 기록에 남긴다. 최종화된 수집 결과 안의 설정/보고서를 수정하지 않는다.
 
 ## 프로젝트 문서에서 확정한 범위
 
@@ -12,7 +12,25 @@
 | `00-ssot/decision-log.md` D-38, D-40 / `02-attack/stage5-exfil-skylock.md` A5-04 | Finance 공유와 `모기업_결산_202612.xlsx`, DC에서 `dump.zip` 전송 예시 | `dump.zip`은 상대 경로이며 실제 작업 디렉터리·스테이징 절대 경로는 없음 |
 | `02-attack/stage2-phishing-winrar.md` / `01-infra/onprem-workstation-sky-pc01.md` | Thunderbird, `2025년 12월 결산 제출 패키지.zip`, WinRAR Temp/marker, Documents\결산 후보 | VM의 실제 사용자 프로필·리디렉션·메일 저장소 경로 |
 
-따라서 `collect-dc.json`의 `hmail_mailstore.Path`, `exfil_staging.Path`는 **빈 값으로 유지**한다. 빈 경로는 UNSUPPORTED이고 대응하는 필수 파일 조건은 MISSING이다. 다른 증거가 확보돼도 이 누락이 있으면 전체 COMPLETE가 될 수 없다.
+문서만으로 확정하지 못했던 hMail 저장소는 아래 사용자 VM 조회 결과로 확인하여 설정에 반영했다. `exfil_staging.Path`는 시나리오 미실행으로 **빈 값 유지**다. 빈 경로는 UNSUPPORTED이고 대응하는 필수 조건은 MISSING이다. 이는 아직 실행하지 않은 단계의 증거가 확보되었다는 뜻이 아니다.
+
+## 사용자가 제공한 VM 조회 결과
+
+에이전트의 직접 실행이나 수집기 인수 시험 결과가 아닌, 사용자가 채팅에 제공한 조회 출력이다.
+
+| 항목 | 확인된 값/범위 | 반영 |
+| --- | --- | --- |
+| DC hMail 서비스 | Running, `C:\Program Files (x86)\hMailServer\Bin\hMailServer.exe` RunAsService | 설치·실행 경로 관측 기록 |
+| DC hMail INI | INI 파일 열거 결과와 DataFolder/LogFolder 값 제공. INI의 전체 경로 문자열은 첨부 출력에 없음 | INI 절대 경로는 별도 확정하지 않음 |
+| DC DataFolder | `C:\Program Files (x86)\hMailServer\Data`, 폴더 조회 및 `skylogis.co\kang.hw` 하위 479바이트 .eml 조회 성공 | hmail_mailstore.Path 반영. 특정 피싱 메일/본문 분석 결과로 간주하지 않음 |
+| DC LogFolder | `C:\Program Files (x86)\hMailServer\Logs`, 폴더 조회 성공 | 기존 Path 유지, 근거 갱신 |
+| DC Finance | Get-SmbShare 결과 `C:\Finance`, 폴더 조회 성공 | ShareName=Finance 및 실행 시 로컬 Path 조회 유지. 빈 Target.Path는 Share 대상의 정상 설정 |
+| DC 사용자 프로필 | `C:\Users\Administrator`, `C:\Users\svc_backup`, Loaded=True | 프로필 조회 관측값만 기록. 필수 사용자 범위 자동 축소 없음 |
+| PC 사용자 프로필 | `C:\Users\Administrator`, `C:\Users\EMP-014` Loaded=True; `C:\Users\localadmin` Loaded=False | 동일. localadmin HKU 조회 출력 없음은 미로드 상태와 구분 |
+| 사용자 폴더/Thunderbird | Shell Folders/TEMP 출력은 대부분 `...`로 잘림. 실제 폴더 조회와 Thunderbird 8/9 단계 미수행 | 리디렉션 없음으로 단정하지 않고 PC Target 경로 유지 |
+| 덤프 ZIP | 관련 단계 아직 미실행, Sysmon 경로 기록 없음 | staging 절대 경로 추정 없음 |
+
+서비스 프로필(NetworkService/LocalService/systemprofile)의 값은 피해 사용자 폴더의 근거로 사용하지 않는다. 이후 사용자 폴더 조회는 일반 사용자 프로필을 대상으로 전체 문자열을 출력하고, 미로드 하이브는 새로 로드하지 않는다.
 
 ## DC: hMailServer DataFolder
 

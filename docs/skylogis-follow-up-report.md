@@ -35,7 +35,14 @@ macOS ARM64 / 임시 PowerShell 7.4.6에서 수행했다. 임시 런타임·개�
 ## VM에서 운영자가 확인할 사항
 
 1. [경로 확인](vm-path-checks.md): hMail 서비스/실제 INI의 DataFolder, 덤프 생성 당시 작업 디렉터리와 staging 폴더, 사용자별 ProfileList/Downloads/Documents/Temp/AppData 및 Thunderbird 외부 프로필/메일 저장소를 읽기 전용으로 확인한다.
-2. 두 미확정 DC Path는 여전히 빈 값이다. 프로젝트 문서는 hMail 로그 경로와 상대 `dump.zip` 예시만 제공한다. 추정 운영 경로를 입력하지 않았다. 확인 후 준비용 설정 사본에 실제 한정 로컬 경로를 반영한다.
+2. `29ddea1` 검증 시점에는 두 미확정 DC Path가 빈 값이었다. 프로젝트 문서는 hMail 로그 경로와 상대 `dump.zip` 예시만 제공한다. 추정 운영 경로를 입력하지 않았다. 확인 후 준비용 설정 사본에 실제 한정 로컬 경로를 반영한다.
 3. [acceptance.md](../tests/acceptance.md)의 V-01~10을 PC/DC 각각에서 실행한다. RawCopy **UNC exe 시작과 UNC 직접 출력**을 분리 확인하고 EVTX 읽기, ADS sidecar, 큰 USN, 긴 경로, 알려진/알 수 없는 공간을 시험한다. 정책/저널 크기를 바꾸거나 공격을 재실행하지 않는다.
 4. 기본 조건은 발견한 사용자별로 적용된다. 피해 계정 범위/정확한 EML 이름/필요한 피해 파일 수가 확정되면 조건을 좁힌다. Inbox/EML 존재만으로 특정 피싱 원문 전체가 확보됐다고 주장하지 않는다. 미로그인 사용자 하이브와 Server Prefetch의 생성 이력도 확인한다.
 5. 새 결과 폴더로 수집하고 콘솔 종료 코드·필수 결과·manifest FAILED 행/미생성·호스트 독립 검증을 함께 기록한다. 외부 VMware 메모리/디스크 획득은 별도이며 수집기는 계속 미검증으로 기록한다.
+
+
+## 이후 사용자 VM 조회 결과 반영
+
+사용자가 제공한 DC INI/폴더/.eml 조회 결과를 근거로 hmail_mailstore.Path를 `C:\Program Files (x86)\hMailServer\Data`로 설정했다. Logs는 같은 조회로 기존 경로를 재확인했다. Finance는 `C:\Finance`가 확인됐지만 기존 ShareName 기반 실행 시 조회를 유지한다. staging은 아직 해당 단계 미실행이라 빈 값이다. 사용자 폴더 값은 출력 잘림, 실제 폴더·Thunderbird 확인 미수행 때문에 추정하지 않았다. 상세 관측 범위는 [VM 경로 확인](vm-path-checks.md)에 기록했다.
+
+이 반영은 설정·문서 변경이다. JSON 형식과 변경 범위를 검사했으며 수집 모듈은 수정하지 않았다. 위 113개 회귀 검증은 `29ddea1` 코드 검증 결과이고, 이 VM 출력만으로 실제 수집기 통합 시험이 통과했다고 주장하지 않는다.
