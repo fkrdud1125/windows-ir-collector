@@ -32,12 +32,12 @@ function Get-IROutputFreeSpace {
         } else {[Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly($name,[Reflection.Emit.AssemblyBuilderAccess]::Run)}
         $module=$assembly.DefineDynamicModule('Native')
         $builder=$module.DefineType('IRCollector.DiskSpace',[Reflection.TypeAttributes]'Public,Abstract,Sealed')
-        $parameters=[Type[]]@([string],[ulong].MakeByRefType(),[ulong].MakeByRefType(),[ulong].MakeByRefType())
+        $parameters=[Type[]]@([string],[UInt64].MakeByRefType(),[UInt64].MakeByRefType(),[UInt64].MakeByRefType())
         $method=$builder.DefinePInvokeMethod('GetDiskFreeSpaceEx','kernel32.dll',[Reflection.MethodAttributes]'Public,Static,PinvokeImpl',[Reflection.CallingConventions]::Standard,[bool],$parameters,[Runtime.InteropServices.CallingConvention]::Winapi,[Runtime.InteropServices.CharSet]::Unicode)
         $method.SetImplementationFlags([Reflection.MethodImplAttributes]::PreserveSig)
         [void]$builder.CreateType()
     }
-    [ulong]$available=0;[ulong]$total=0;[ulong]$free=0
+    [UInt64]$available=0;[UInt64]$total=0;[UInt64]$free=0
     if ([IRCollector.DiskSpace]::GetDiskFreeSpaceEx($Path.TrimEnd('\')+'\',[ref]$available,[ref]$total,[ref]$free)) { return $available }
     return $null
 }

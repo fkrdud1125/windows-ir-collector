@@ -15,6 +15,7 @@ foreach ($source in $sources) {
     $ast = [Management.Automation.Language.Parser]::ParseFile($source.FullName, [ref]$tokens, [ref]$parseErrors)
     foreach ($e in $parseErrors) { $failures.Add(('{0}:{1}: {2}' -f $source.Name, $e.Extent.StartLineNumber, $e.Message)) }
     foreach ($node in @($ast.FindAll({ param($n)
+        (($n -is [Management.Automation.Language.TypeExpressionAst] -or $n -is [Management.Automation.Language.TypeConstraintAst]) -and $n.TypeName.FullName -eq 'ulong') -or
         $n.GetType().Name -in 'TernaryExpressionAst', 'PipelineChainAst' -or
         ($n -is [Management.Automation.Language.BinaryExpressionAst] -and [string]$n.Operator -eq 'QuestionQuestion')
     }, $true))) { $failures.Add(('PS5.1 incompatible AST: {0}:{1}' -f $source.Name, $node.Extent.StartLineNumber)) }

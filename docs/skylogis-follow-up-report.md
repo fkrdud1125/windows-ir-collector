@@ -26,3 +26,17 @@
 실제 Windows 10 22H2/Server 2022의 RawCopy UNC 실행/출력·EVTX 공유 출력·ADS·대용량 USN·긴 경로·공간 부족은 [인수 절차](../tests/acceptance.md)를 수행해야 한다. 모의 시험 PASS를 VM PASS로 전사하지 않는다.
 
 소비 코드가 없는 RegistryValues.Enabled 설정과 필수 키 검사도 제거했다. 레지스트리 원본 하이브 수집은 유지한다.
+
+
+## DC 실환경 보고 후 수정 — 1.2.1-skylogis
+
+운영자가 제공한 LAB-DC-002 요약은 필수 증거 COLLECTED, SUCCESS 70 / EMPTY 7 / ABSENT 9 / UNSUPPORTED 2 / PARTIAL 4 / FAILED 0, 종료 2였다. 이는 사용자 제공 실행 기록이며 수정본 검증 결과가 아니다. 실제 사본·최종 manifest의 독립 검증은 별도다.
+
+- Precheck의 PS5.1 미지원 [ulong]을 [UInt64]로 교체했다. 4GiB 초과 용량과 unknown 반환을 모의 검사하고 정적 검사에서 [ulong] 사용을 금지했다.
+- ARP에서 LinkLayerAddress 속성은 있지만 빈 값이면 원본 빈 값을 유지하고 NotApplicable 사유를 남긴다. 이는 루프백 등 정상 이웃 항목일 수 있다. 속성 자체 없음·IP 누락·다른 필수 값 누락은 계속 부분 수집이다.
+- Windows에서 Zone.Identifier를 .NET Framework FileStream 문자열 경로로 열지 않고 FileSystem provider의 Get-Content -Stream으로 바이트를 읽는다. PS5.1은 Encoding Byte, PS6+는 AsByteStream이다. 최대 1MiB+1까지만 읽어 상한 초과를 판정하고, 원문은 기존 공유 결과의 일반 sidecar로 보존한다. 비존재와 접근 거부를 구분하며 상한 보장을 못 하는 RawCopy 대체는 추가하지 않았다.
+- 기존 CSV 열/필수 증거/최종 해시 봉인 순서는 유지한다. 기존 결과를 덮어쓰거나 사후 수정하지 않는다.
+
+macOS PowerShell7.4.6에서 Static(29개 소스), Core51 / RequiredEvidence29 / SystemScope32 / RunStatus23의 기존 135 assertion과 Test-VMRegression을 통과했다. 신규 검사는 실제 사본 바이트 보존·빈 스트림·1MiB 경계·초과·부재·거부, ARP 필수 값, UInt64 용량을 검사한다. ADS provider 및 native 용량 API는 모의다. 실제 Windows PowerShell5.1/DC/HGFS 수정본 시험은 운영자 재수행 대기다.
+
+갱신은 호스트 Windows 저장소에서 status 확인, 로컬 변경이 있으면 stash로 보관, pull --ff-only, 최종 commit 확인 순서다. tools/bin은 Git 제외라 일반 pull로 삭제하지 않는다. 기존 stash는 바로 pop하지 않고 필요한 설정 변경만 검토한다. git reset --hard나 clean은 사용하지 않는다. DC는 새 CaseId로 실행하고 free_space의 타입 오류, arp의 실제 상태, scenario 파일의 MOTW와 본체 상태, 종료 코드, 호스트 Verify-Evidence를 확인한다. HGFS 자체가 공간을 반환하지 못하면 타입 오류와 구분된 unknown 경고가 남을 수 있다.

@@ -123,3 +123,12 @@ Test-Core는 tests/.work에만 짧은 텍스트/가상 메일·MOTW와 모의 �
 ```
 
 VM별 성공/예외 조건은 [acceptance.md](acceptance.md), 실행/경로 설정은 [실행 안내서](../docs/실행안내서.md)를 따릅니다. 인수 테스트에서 생성한 증거/민감정보는 저장소에 추가하지 않습니다.
+
+
+## DC 현장 오류 회귀 검사
+
+`Test-VMRegression.ps1`은 일반 개발 호스트에서도 무해한 임시 결과만 사용한다. 기존 Static/Core/RequiredEvidence/SystemScope/RunStatus와 함께 실행한다. ADS provider·native 여유 공간 호출은 모의하며 실제 Windows5.1/HGFS 시험을 대체하지 않는다. 수정 내역과 실제 DC 재시험 항목은 [후속 보고](../docs/skylogis-follow-up-report.md)의 1.2.1 절을 따른다.
+
+```powershell
+.\tests\Test-VMRegression.ps1
+```

@@ -159,7 +159,7 @@ function New-IRContext {
         Profile       = $CollectionProfile
         HostRole      = $(if ($Precheck) { $Precheck.Environment.HostRole } else { 'Unknown' })
         Precheck      = $Precheck
-        ScriptVersion = '1.2.0-skylogis'
+        ScriptVersion = '1.2.1-skylogis'
         EndTime_UTC   = ''
         SystemInfo    = $null
         MemoryReason  = ''
@@ -793,12 +793,32 @@ function Get-IRFileDigest {
 
 # 목적: 공유 읽기로 원본을 열어 대상에 새 파일로 복사한다(대상이 있으면 실패).
 # 입력: 원본·대상 전체 경로. 출력: {Success, ErrorCode, Message}.
+# Windows PowerShell/.NET Framework rejects ADS colon paths in FileStream.
+# Read only the named stream through the provider; never decode/re-encode its bytes.
+function Read-IRZoneIdentifierBytes {
+    param([string]$Source, [ValidateRange(1,1048576)][long]$MaxBytes = 1MB)
+    $arguments = @{LiteralPath=$Source;Stream='Zone.Identifier';ReadCount=0;TotalCount=($MaxBytes+1);ErrorAction='Stop'}
+    if ($PSVersionTable.PSVersion.Major -ge 6) { $arguments.AsByteStream=$true }
+    else { $arguments.Encoding='Byte' }
+    [byte[]]$bytes = Get-Content @arguments
+    if ($null -eq $bytes) { $bytes = [byte[]]@() }
+    if ($bytes.Length -gt $MaxBytes) { throw 'Zone.Identifier exceeds the configured copy byte limit.' }
+    return ,$bytes
+}
+
 function Copy-IRFileStream {
     param([string]$Source, [string]$Destination, [long]$MaxBytes = 0)
     $in = $null; $out = $null; $created = $false
     try {
         $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
-        $in = New-Object IO.FileStream ((ConvertTo-IRLongPath -Path $Source), [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
+        if ($env:OS -eq 'Windows_NT' -and $Source.EndsWith(':Zone.Identifier', [StringComparison]::OrdinalIgnoreCase)) {
+            $zoneLimit = if ($MaxBytes -gt 0) { [Math]::Min($MaxBytes,[long]1MB) } else { [long]1MB }
+            $zoneSource = $Source.Substring(0, $Source.Length-':Zone.Identifier'.Length)
+            [byte[]]$zoneBytes = Read-IRZoneIdentifierBytes -Source $zoneSource -MaxBytes $zoneLimit
+            $in = New-Object IO.MemoryStream (,$zoneBytes)
+        } else {
+            $in = New-Object IO.FileStream ((ConvertTo-IRLongPath -Path $Source), [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
+        }
         $out = New-Object IO.FileStream ((ConvertTo-IRLongPath -Path $Destination), [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
         $created = $true
         if ($MaxBytes -gt 0) {
@@ -819,7 +839,7 @@ function Copy-IRFileStream {
         if ($ex.InnerException) { $ex = $ex.InnerException }
         if ($out) { $out.Dispose(); $out = $null }
         if ($created) { try { [IO.File]::Delete((ConvertTo-IRLongPath -Path $Destination)) } catch { Write-Verbose '부분 복사 파일 삭제 실패' } }
-        return [pscustomobject]@{ Success = $false; ErrorCode = (Get-IRErrorCode -ErrorRecord $ex); Message = $ex.Message }
+        return [pscustomobject]@{ Success = $false; ErrorCode = (Get-IRErrorCode -ErrorRecord $_); Message = $ex.Message }
     }
     finally {
         if ($out) { $out.Dispose() }

@@ -178,3 +178,14 @@ HGFS가 여유 공간을 반환하지 않으면 precheck_free_space 경고와 �
 4. 감사 설정을 변경하지 않고 Sysmon·PowerShell 등 설정 채널의 전체 보존분을 EVTX로 확보했는지 확인한다. 특정 이름·ID·기간만 필터링한 결과로 대체하지 않는다. 기록되지 않았거나 이미 회전된 과거 이벤트까지 확보한 것으로 기록하지 않는다.
 5. 프로세스 종료 코드, 시스템 필수 결과, 최종 manifest와 독립 Verify-Evidence를 함께 기록한다. 공격 흔적 부재만으로 전체 상태가 낮아지지 않아야 한다. 선택 대상이라도 실제 수집 오류가 있으면 PARTIAL/FAILED를 유지한다.
 6. 시험 후 직접 만든 무해한 파일만 정리한다. 최종화된 수집 결과는 수정하지 않는다.
+
+
+## 1.2.1 DC 재시험 — 미실행
+
+운영자 LAB-DC-002에서 보고된 빈 MAC의 ARP PARTIAL, 모듈23 MOTW 경로 오류, free_space [ulong] 경고에 대한 수정본 시험이다. 기존 증거를 보존하고 새 CaseId로 실행한다.
+
+1. 공유 코드가 1.2.1-skylogis인지 확인한다. 호스트 개발 사본에서 Test-VMRegression도 실행한다.
+2. GetDiskFreeSpaceEx가 반환한 용량과 호스트 여유 공간을 대조한다. 타입 해석 오류가 없어야 한다. HGFS의 unknown 반환은 별도 경고·수동 확인으로 구분한다.
+3. arp.csv의 빈 MAC을 원본 Get-NetNeighbor의 LinkLayerAddress/State와 대조한다. 원본 속성이 있지만 비어 있는 경우 NotApplicable로 보존하며, 조회 오류·속성 누락은 숨기지 않는다.
+4. 무해한 ADS 보유/미보유 파일과 기존 hMail/Finance를 확인한다. 본체와 MOTW 상태를 구분하고 sidecar 원문 바이트·해시, 1MiB 상한, 접근 거부를 검증한다. 실제 접근 거부를 재현하지 못하면 미실행으로 남긴다.
+5. 최종 상태/종료 코드와 필수 증거 판정, 호스트 Verify-Evidence를 확인한다. 이 수정본에 대한 실제 DC 결과는 아직 기록하지 않았다.

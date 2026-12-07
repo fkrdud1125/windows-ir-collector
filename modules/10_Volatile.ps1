@@ -322,6 +322,16 @@ function Write-IRVolatileResult {
     }
 }
 
+# Empty LinkLayerAddress is valid on interfaces without link-layer addresses.
+# A missing property still means the query did not supply required evidence.
+function Test-IRVolatileRequiredMissing {
+    param([string]$ItemName, [string]$Column, $Record, $Value)
+    if (-not [string]::IsNullOrEmpty($Value)) { return $false }
+    if ($ItemName -eq 'arp' -and $Column -eq 'MACAddress' -and
+        $null -ne $Record.PSObject.Properties['LinkLayerAddress']) { return $false }
+    return $true
+}
+
 # Collect FR-02 into an existing case directory and pass records to the shared writers.
 function Invoke-IRVolatile {
     [CmdletBinding()]
@@ -404,12 +414,16 @@ function Invoke-IRVolatile {
                         $numericType = [string]$row.RecordType
                         if ($recordTypes.ContainsKey($numericType)) { $row.RecordType = $recordTypes[$numericType] }
                     }
+                    if ($item.Name -eq 'arp' -and [string]::IsNullOrEmpty($row.MACAddress) -and
+                        $null -ne $record.PSObject.Properties['LinkLayerAddress']) {
+                        $missing = @($missing) + 'NotApplicable: MACAddress (empty LinkLayerAddress reported by provider)'
+                    }
                     $row.ObservedTime_UTC = $observed.ToString($timeFormat, [Globalization.CultureInfo]::InvariantCulture)
                     $issues = @(
                         if ($record.PSObject.Properties['ErrorReason'] -and $record.ErrorReason) { $record.ErrorReason -split '; ' }
                         $missing
                         foreach ($column in $required) {
-                            if ([string]::IsNullOrEmpty($row[$column])) {
+                            if (Test-IRVolatileRequiredMissing -ItemName $item.Name -Column $column -Record $record -Value $row[$column]) {
                                 "QueryFailed: $column"
                                 $partial = $true
                             }
