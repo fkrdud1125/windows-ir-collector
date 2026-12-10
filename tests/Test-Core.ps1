@@ -18,7 +18,7 @@ try {
     $pc=Get-IRConfig -Name Collect -RepoRoot $repo -Profile PC
     $dc=Get-IRConfig -Name Collect -RepoRoot $repo -Profile DC
     $default=Get-IRConfig -Name Collect -RepoRoot $repo
-    Assert-True (-not $pc.Modules.'30_Memory' -and -not $dc.Modules.'30_Memory' -and $default.Modules.'30_Memory') 'Profile memory policy merged incorrectly.'
+    Assert-True ($pc.Modules.'30_Memory' -and $dc.Modules.'30_Memory' -and -not $pc.Memory.ExternalAcquisition -and -not $dc.Memory.ExternalAcquisition -and $default.Modules.'30_Memory') 'Profile memory policy merged incorrectly.'
     Assert-True ($pc.Modules.'21_NtfsRegistry' -and $dc.Modules.'22_Activity' -and $pc.Modules.'23_ScenarioArtifacts') 'Nested Modules override lost base settings.'
     Assert-True ($pc.Output.RequireNetworkPath -and $dc.Output.RequireNetworkPath -and -not $default.Output.RequireNetworkPath) 'Output policy merge failed.'
     Assert-True ($pc.EventChannels -contains 'Microsoft-Windows-Sysmon/Operational' -and $dc.EventChannels -contains 'Security' -and $dc.EventChannels -contains 'Directory Service') 'Event channels lost during merge.'

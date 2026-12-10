@@ -118,7 +118,7 @@ function Test-IRPrerequisite {
             $results.Add((ConvertTo-PrecheckResult 'free_space' $fullPath ($free -ge $minimumFree) 'Stop' ('Available={0}; minimum non-memory reserve={1}; USN logical size may need much more.' -f $free,$minimumFree) $start))
             if ($memoryEnabled) {
                 $ram=[long]$environment.ComputerSystem.TotalPhysicalMemory
-                $results.Add((ConvertTo-PrecheckResult 'memory_space' $fullPath ($free -ge ($ram+[long]2GB)) 'SkipMemory' 'WinPmem needs RAM plus 2 GiB or more; other collection continues.' $start))
+                $results.Add((ConvertTo-PrecheckResult 'memory_space' $fullPath ($ram -gt 0 -and $free -ge ($ram+[long]2GB)) 'SkipMemory' 'WinPmem needs RAM plus 2 GiB or more; other collection continues.' $start))
             }
         } catch {
             $action=if ($memoryEnabled) {'SkipMemory'} else {'Warn'}

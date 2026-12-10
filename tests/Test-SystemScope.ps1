@@ -22,7 +22,7 @@ try {
     }
     Assert-True (($pc.ScenarioArtifacts.Targets | Where-Object Name -eq documents).Path -eq 'Documents') 'Documents limited to an assumed victim subfolder.'
     foreach ($config in $pc,$dc) {
-        Assert-True ($config.EvidenceConditions.Count -eq 4 -and @($config.EvidenceConditions | Where-Object Kind -ne File).Count -eq 0) 'Attack-specific required evidence remains.'
+        Assert-True ($config.EvidenceConditions.Count -eq 5 -and @($config.EvidenceConditions | Where-Object Kind -ne File).Count -eq 0) 'Attack-specific required evidence remains.'
         $prefetch=@($config.EvidenceConditions | Where-Object Name -eq prefetch_optional)
         Assert-True ($prefetch.Count -eq 1 -and -not $prefetch[0].Required -and $prefetch[0].OutputPattern -like '*\*.pf') 'Prefetch requires a known executable.'
     }

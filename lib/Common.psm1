@@ -159,7 +159,7 @@ function New-IRContext {
         Profile       = $CollectionProfile
         HostRole      = $(if ($Precheck) { $Precheck.Environment.HostRole } else { 'Unknown' })
         Precheck      = $Precheck
-        ScriptVersion = '1.2.2-skylogis'
+        ScriptVersion = '1.3.0-skylogis'
         EndTime_UTC   = ''
         SystemInfo    = $null
         MemoryReason  = ''

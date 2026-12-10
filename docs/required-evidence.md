@@ -10,7 +10,7 @@
 | Amcache·사용자 주 하이브 | 공통 File 조건 유지. Amcache.hve, 각 원본의 NTUSER.DAT와 UsrClass.dat 실제 사본 확인. LOG1만으로 주 하이브 확보로 판정하지 않음 |
 | Prefetch | 두 프로필 모두 선택적인 *.pf. 특정 프로그램 실행이나 Prefetch 생성 정책을 전제하지 않음 |
 | MOTW·브라우저·메일·업무 파일 | 존재하는 대상과 파일을 수집. 특정 첨부명·암호화 확장자·메일 내용·MOTW 존재를 필수로 요구하지 않음 |
-| 메모리 | PC/DC는 별도 VMware 획득 계획. 수집기가 외부 획득 완료를 검증하지 않음 |
+| 메모리 | PC/DC는 사건 메타데이터 직후 WinPmem으로 라이브 RAM을 수집. 필수 physical_memory_image 조건은 완료된 30_memory/memory.raw를 확인 |
 
 PC의 파일 대상은 Thunderbird, Downloads, Temp, Documents이고 파일명 패턴은 모두 `*`다. DC는 확인한 hMailServer Logs/Data와 실행 시 조회한 Finance 공유 경로를 사용한다. 전체 볼륨에서 특정 형식의 파일을 찾는 탐색은 하지 않는다. 선택 대상의 정상 미존재는 ABSENT/EMPTY이며 오류와 구분한다. 존재하는 대상의 접근 거부·복사 실패·상한 초과·확인된 외부 Thunderbird 프로필 미확보는 실패/부분 수집으로 남긴다.
 
@@ -48,6 +48,6 @@ COLLECTED는 조건 충족, REVIEW는 부분 확보/대상 오류 동반, MISSIN
 | PARTIAL | 일부 자료 확보 + 필수 MISSING/REVIEW 또는 항목/모듈 FAILED/PARTIAL 또는 필요한 모듈 비활성 | 2 |
 | FAILED | 실질 자료 없이 보고서만 생성, 또는 사전 점검/최종화/해시 오류 | 1 |
 
-FR-02~07의 실제 출력으로 실질 자료를 확인한다. 계획된 외부 메모리 제외, 선택 항목 ABSENT/UNSUPPORTED 및 Default의 대상 없는 모듈 23 비활성은 정상 제외다. COMPLETE는 전체 디스크·모든 원격 메일·모든 과거 로그 확보의 보증이 아니다.
+FR-02~07의 실제 출력으로 실질 자료를 확인한다. PC/DC 메모리가 누락되거나 불완전하면 physical_memory_image가 필수 조건을 충족하지 못한다. 다른 실질 증거가 있으면 PARTIAL/2이며 실질 증거가 없으면 FAILED/1이다. 선택 항목의 정상 ABSENT/UNSUPPORTED, Default의 명시적 메모리 제외 및 대상 없는 모듈 23 비활성은 정상 제외다. COMPLETE는 전체 디스크·모든 원격 메일·모든 과거 로그 확보의 보증이 아니다.
 
-JSON/summary에는 해시 직전 상태를 저장한다. 로그 봉인 후 manifest를 마지막으로 만들고 기존 해시 대상 파일을 변경하지 않는다. 해시 오류는 콘솔 OverallStatus=FAILED/1과 manifest의 실패 행/미생성으로 확인한다. JSON의 IntegrityStatus는 REQUIRES_FINAL_MANIFEST_VERIFICATION이다. 종료 코드·필수 결과·독립 verifier를 함께 확인한다. 무결성 PASS는 침해 여부나 수집 범위 밖의 완전성을 증명하지 않는다.
+JSON/summary에는 해시 직전 상태를 저장한다. 로그 봉인 후 manifest를 마지막으로 만들고 기존 해시 대상 파일을 변경하지 않는다. 해시 오류는 콘솔 OverallStatus=FAILED/1과 manifest의 실패 행/미생성으로 확인한다. JSON의 IntegrityStatus는 REQUIRES_FINAL_MANIFEST_VERIFICATION이다. 종료 코드와 필수 결과를 확인한다. 메모리는 MemoryAcquisition.Completed=true 및 physical_memory_image=COLLECTED를 확인하고 최종 manifest의 memory.raw SHA-256을 독립 verifier로 대조한다. 무결성 PASS는 침해 여부나 수집 범위 밖의 완전성을 증명하지 않는다.

@@ -7,18 +7,17 @@
 관리자 **64비트 Windows PowerShell 5.1**에서 실행합니다. 수집기 공유는 읽기 전용으로 두고 결과 공유는 별도로 미리 만들고 쓰기 권한을 부여합니다. PC/DC는 사용 가능한 외부 UNC 또는 관리자 세션에 보이는 네트워크 드라이브가 필요합니다. 공유 실패 시 로컬 디스크로 대체하지 않습니다.
 
 ```powershell
-# 수집기 폴더에서 실행. DC에서는 -Profile DC로 변경
-.\Invoke-IRCollect.ps1 -Profile PC -CaseId 'SKY-IR-001' -Operator 'analyst01' `
-    -OutputPath '\\vmware-host\Shared Folders\IR-Evidence'
+# SKY-PC01 또는 SKY-DC01의 관리자 창에서 공유의 수집기 폴더를 열고 실행
+.\Run.cmd -CaseId 'SKY-IR-001'
 ```
 
-PC/DC는 WinPmem을 실행하지 않습니다. 실행 전 VMware 메모리 포함 스냅샷과 디스크 증거를 별도로 확보하며, 수집기는 그 완료 여부를 검증하지 않습니다. 기존 WinPmem 기능은 `-Profile Default`에 남아 있습니다.
+PC/DC의 Run.cmd는 호스트명으로 프로파일을 선택하고 결과를 VMware의 IR-Windows-Evidence 공유에 씁니다. 사건 메타데이터를 기록한 직후 WinPmem으로 라이브 RAM을 30_memory/memory.raw에 수집합니다. VMware 스냅샷 없이 실행할 수 있습니다. WinPmem은 `-Profile Default`에 남아 있습니다.
 
-전체 상태는 COMPLETE(0), PARTIAL(2), FAILED(1)입니다. 필수 파일 누락이나 모듈 실패는 PARTIAL, 사전 점검·최종화·해시 오류는 FAILED로 종료합니다. JSON/summary는 해시 직전 상태이므로 콘솔 종료 코드와 최종 manifest/독립 검증도 확인합니다.
+전체 상태는 COMPLETE(0), PARTIAL(2), FAILED(1)입니다. 메모리 이미지 누락 또는 불완전 등 필수 항목 실패는 다른 실질 증거가 있으면 PARTIAL입니다. 실질 증거가 없거나 사전 점검·최종화·해시 오류가 발생하면 FAILED입니다. 메모리 완료는 메타데이터의 Completed=true, 필수 physical_memory_image의 COLLECTED, 최종 SHA-256 검증으로 확인합니다. JSON/summary는 해시 직전 상태이므로 콘솔 종료 코드와 최종 manifest/독립 검증도 확인합니다.
 
-실행 전 확인할 사항:
+실행 전 아래 사항을 확인합니다.
 
-- 승인된 RawCopy를 호스트에서 준비하고 `config/tools.json` 해시를 검증합니다. 피해 VM에서 다운로드하지 않습니다.
+- 호스트에서 tools/Get-Tools.ps1을 이름 필터 없이 실행해 고정된 WinPmem과 RawCopy 역할 전체를 준비합니다. -VerifyOnly로 `config/tools.json` 해시를 검증합니다. 피해 VM에서의 다운로드는 피합니다.
 - PC는 실제 사용자별 Thunderbird·Downloads·Temp·Documents를 파일명에 관계없이 기존 상한 안에서 복사합니다. 확인된 사용자 경로와 미확인 리디렉션은 [VM 경로 확인](docs/vm-path-checks.md)에 구분했습니다.
 - DC는 확인된 hMailServer Logs/Data 및 실행 시 `Get-SmbShare Finance`로 조회한 경로를 수집합니다. 전체 볼륨 후보 탐색과 특정 공격 파일의 필수 판정을 제거했습니다.
 - 모듈/설정/CSV의 `ScenarioArtifacts` 이름은 호환성을 위해 유지하지만 동작은 시스템별 설정 파일 수집입니다. 배포 시 코드와 설정을 함께 갱신합니다.

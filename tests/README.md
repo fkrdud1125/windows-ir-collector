@@ -109,12 +109,12 @@ Test-Core는 tests/.work에만 짧은 텍스트/가상 메일·MOTW와 모의 �
 전체 수집은 개별 모듈 시험 대신 메인에서 실행해야 사전 점검, 프로파일, 최종 보고서와 해시가 적용됩니다.
 
 ```powershell
-.\Invoke-IRCollect.ps1 -Profile PC -CaseId 'LAB-PC-001' -Operator 'tester' `
-    -OutputPath '\\vmware-host\Shared Folders\IR-Evidence'
-# DC에서는 -Profile DC, CaseId LAB-DC-001 사용
+.\Run.cmd -CaseId 'LAB-PC-001'
+$LASTEXITCODE
+# DC에서는 CaseId LAB-DC-001 사용
 ```
 
-승인 도구는 호스트 사전 준비 단계에서만 다운로드합니다. 기존 단독 모듈 시험은 Context가 있으나 사전 점검을 생략하는 개발용 경로입니다. 단독 시험 결과가 전체 수집 성공을 뜻하지 않습니다.
+호스트 사전 준비 단계에서 tools/Get-Tools.ps1을 이름 필터 없이 실행하여 WinPmem과 RawCopy의 모든 등록 역할을 받습니다. tools/Get-Tools.ps1 -VerifyOnly로 승인 해시를 확인합니다. 기존 단독 모듈 시험은 Context가 있으나 사전 점검을 생략하는 개발용 경로입니다. 단독 시험 결과가 전체 수집 성공을 뜻하지 않습니다.
 
 호스트에서 최종 증거를 검증합니다.
 
@@ -132,3 +132,5 @@ VM별 성공/예외 조건은 [acceptance.md](acceptance.md), 실행/경로 설�
 ```powershell
 .\tests\Test-VMRegression.ps1
 ```
+
+`Test-Memory.ps1`은 PC/DC 각각 15개 모의 WinPmem 결과로 이미지·메타데이터·필수 증거·종합 상태와 정상 이미지의 SHA-256을 확인합니다. 실제 드라이버와 HGFS는 VM 인수 시험에서 확인합니다.

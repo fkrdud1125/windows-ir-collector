@@ -7,8 +7,8 @@
 ## 공통 준비
 
 1. 정상 상태의 격리된 시험 VM을 사용한다. PC는 SKY-PC01(19045), DC는 AD DS/DNS가 구성된 SKY-DC01(20348)이어야 한다. 빌드/역할/시간/타임존/VMware Tools 버전을 기록한다.
-2. 필요하면 먼저 메모리 포함 VMware 스냅샷과 디스크 체인을 별도 보존하고 호스트에서 해시한다. 수집 결과의 ExternalVerified=false를 임의로 true로 수정하지 않는다.
-3. 수집기 읽기 전용 공유와 결과 쓰기 공유를 분리한다. 결과 경로에 한글/공백을 포함하고 호스트 여유 공간과 대용량 파일 지원을 확인한다. 관리자 창에서 UNC를 직접 확인한다. 도구는 호스트에서 사전 준비·해시 검증한다.
+2. 일반 Run.cmd 경로에서 VMware 스냅샷 없이 라이브 RAM을 수집하는지 시험한다. 별도 VMware/디스크 증거가 있으면 독립적으로 보존하고 호스트에서 해시한다.
+3. 수집기 읽기 전용 공유와 결과 쓰기 공유를 분리한다. 결과 경로에 한글/공백을 포함하고 호스트 여유 공간과 대용량 파일 지원을 확인한다. 관리자 창에서 UNC를 직접 확인한다. 호스트에서 tools/Get-Tools.ps1과 tools/Get-Tools.ps1 -VerifyOnly를 이름 필터 없이 실행해 고정된 WinPmem과 RawCopy 도구 역할 전체를 준비·검증한다. Run.cmd의 결과 공유 이름은 IR-Windows-Evidence다.
 4. 메일/사용자 폴더의 실제 리디렉션은 확인한 경로만 설정한다. 공격 파일의 위치나 이름을 미리 입력하지 않는다.
 5. `Test-Static.ps1`, `Test-Core.ps1`, `Test-RequiredEvidence.ps1`, `Test-SystemScope.ps1`, `Test-RunStatus.ps1`을 **Windows PowerShell 5.1**에서도 실행한다. 쓰기 가능한 시험용 수집기 사본에서만 Test-Core를 실행한다(tests/.work 사용). 실제 수집은 읽기 전용 사본으로 실행한다.
 6. PC/Finance의 시험 자료는 운영 증거와 분리한 정상 문서·일반 텍스트로 준비한다. 파일 이름과 확장자를 임의로 정하며 공격 코드·암호화·실제 자료 전송은 실행하지 않는다. 시험 생성·정리는 격리된 시험 사본에서만 한다.
@@ -16,12 +16,14 @@
 ## 업무 PC: Windows 10 22H2
 
 ```powershell
-& "$repo\Invoke-IRCollect.ps1" -Profile PC -CaseId 'LAB-PC-001' -Operator 'tester' -OutputPath $out
+& "$repo\Run.cmd" -CaseId 'LAB-PC-001'
+$LASTEXITCODE
 ```
 
 | 확인 | 합격 기준 |
 | --- | --- |
 | 사전 점검/출력 | Desktop 5.1 x64·관리자·ProductType=1 확인. 결과는 지정 공유에만 생성. 읽기 전용 수집기에서 정상 시작 |
+| 라이브 RAM | 사건 메타데이터 직후 FR-03 실행. 공유 30_memory/memory.raw, Completed=true, physical_memory_image=COLLECTED, 최종 SHA-256 호스트 대조 성공 |
 | 휘발성 | 기존 11개 CSV 열/순서 유지. SMB 0건은 EMPTY 허용, 권한/조회 오류는 별도 기록. netstat.txt/tasklist.txt/get_process.txt 생성 |
 | 이벤트 | Security/System/Application/Sysmon/두 PowerShell 및 기존 채널을 전체 EVTX로 확보. Get-WinEvent -Path로 읽을 수 있음. 빈 export는 파일/EMPTY 기록으로 확인 |
 | NTFS | 승인 RawCopy가 C:의 MFT/LogFile/USN J·Max/SDS를 직접 UNC에 확보. 각 실패 사유 확인. 결과 볼륨은 대상에서 제외 |
@@ -29,14 +31,15 @@
 | 활동 | Prefetch/Amcache/SRUM/LNK/JumpList/브라우저/휴지통/MOTW가 존재 여부에 맞는 상태. PCA는 폴더 존재 기준 |
 | 시스템 파일 | Thunderbird·Downloads·Temp·Documents의 임의 이름 파일을 상한 내 복사. 다른 확장자·빈 파일도 포함. 특정 피해 하위 폴더를 요구하지 않음 |
 | MOTW | 시험 파일의 Zone.Identifier 원문이 _motw의 별도 파일에 있음. ADS 없는 파일은 ABSENT, 거부는 FAILED |
-| 보고/무결성 | 사건/담당자/OS/시간/프로파일 정확. 메모리 계획 제외는 UNSUPPORTED, VMware 미검증 false 유지. 필수 누락 표시. 호스트 Verify-Evidence 통과 |
+| 보고/무결성 | 사건/담당자/OS/시간/프로파일 정확. 메모리 및 다른 필수 결과 확인. 호스트 Verify-Evidence 통과 |
 
 Thunderbird 실제 저장소를 앱에서 확인하고 profiles.ini와 prefs.js를 대조한다. IMAP 원격 본문이 동기화되지 않았다면 전체 메일 확보로 판정하지 않는다. 리디렉션된 프로필과 표준 외부 위치는 별도 Target 설정 후 시험한다.
 
 ## DC: Windows Server 2022
 
 ```powershell
-& "$repo\Invoke-IRCollect.ps1" -Profile DC -CaseId 'LAB-DC-001' -Operator 'tester' -OutputPath $out
+& "$repo\Run.cmd" -CaseId 'LAB-DC-001'
+$LASTEXITCODE
 ```
 
 PC 공통 항목 외에 다음을 확인한다.
@@ -49,7 +52,17 @@ PC 공통 항목 외에 다음을 확인한다.
 | hMailServer | 문서의 Logs 및 운영 확인한 Data의 무해한 메일 원문을 사본/메타데이터/해시로 확보 |
 | Finance | Get-SmbShare Finance의 실제 로컬 Path 아래 임의 이름의 정상 문서 사본·원본 경로·해시 비교. 원본 변경 없음 |
 | 미지원 자료 | Prefetch 미생성/브라우저 미설치/PCA 미존재가 전체 중단을 일으키지 않음 |
-| 메모리/해시 | WinPmem 실행 없음, 외부 획득 미검증 기록. Directory Service 등 시스템 필수 결과와 호스트 독립 검증 확인 |
+| 메모리/해시 | PC와 동일한 라이브 RAM 판정 기준 적용. Directory Service 등 시스템 필수 결과와 호스트 독립 검증 확인 |
+
+### PC/DC 라이브 RAM 인수 기록
+
+각 VM의 실제 Run.cmd 실행에서 아래 항목을 확인하고 결과와 로그 경로를 별도로 기록한다. 두 VM의 실제 시험은 미실행이다.
+
+1. 사건 메타데이터 파일이 먼저 생성되고 FR-03이 다른 수집 모듈보다 먼저 실행되었는지 로그 시각을 대조한다.
+2. 결과 공유에서 30_memory/memory.raw와 memory_meta.json을 확인한다. WinPmem 자식 TEMP/TMP의 로컬 Windows Temp 사용은 드라이버 임시 파일에 한정하고, 실제 이미지 출력이 지정 공유에 있는지 확인한다.
+3. memory_meta.json의 Completed=true, system.json의 MemoryAcquisition.Completed=true와 RequiredEvidence의 physical_memory_image=COLLECTED를 확인한다. 도구 완료 여부와 보고된 메모리 주소 구간에 대응하는 파일 길이를 확인한다.
+4. evidence_hashes.csv에서 30_memory/memory.raw의 SHA-256을 찾고 호스트에서 Verify-Evidence로 실제 사본 바이트를 대조한다. Run.cmd의 종료 코드와 호스트 검증 결과를 함께 기록한다.
+5. 별도 격리 시험에서 WinPmem 도구 누락 또는 불완전 이미지가 전체 상태에 반영되는지 확인한다. 두 경우 모두 다른 실질 증거가 있으면 PARTIAL/2이고, 실질 증거가 없으면 FAILED/1이다. 드라이버가 보안 정책에 의해 차단되면 정책을 유지하고 실패 사유를 기록한다.
 
 ## 예외 및 저장 매체 검증
 
@@ -65,7 +78,8 @@ PC 공통 항목 외에 다음을 확인한다.
 | PC/DC에 C:\결과 또는 로컬 드라이브 | 외부 네트워크 매체 필요 오류 |
 | 관리자에게 안 보이는 매핑 | Stop. 관리자 창에서 보이는 UNC로 재시도 |
 | 알려진 여유 공간 < MinimumFreeBytes | Stop. 공유 여유 공간을 줄이는 대신 시험용 설정에서 최소치를 실제보다 높여 안전하게 검증 |
-| 여유 공간 조회 불가(HGFS) | 경고 후 비메모리 계속. 호스트에서 실제 용량 직접 확인 |
+| 여유 공간 조회 불가(HGFS) 또는 RAM + 2 GiB 미만 | 공유 최소치 점검에서 중단되는 경우를 제외하면 메모리 생략과 사유 기록 후 비메모리 수집 계속. 다른 실질 증거가 있으면 PARTIAL/2. 호스트에서 실제 용량 직접 확인 |
+| WinPmem 누락·해시 불일치·드라이버 차단·불완전 이미지 | 다른 수집 계속. physical_memory_image 미충족. 다른 실질 증거가 있으면 PARTIAL/2. 보안 설정 유지 |
 | RawCopy 없음/해시 불일치 | 실행 거부/경고, 관련 항목 실패, 다른 항목 계속. 시험용 도구 사본만 사용 |
 | 채널 없음/비활성 | ABSENT 또는 명확한 사유 기록, 나머지 EVTX 계속. 운영 감사 정책을 변경하지 말고 모의/정상 미존재 채널로 시험 |
 | 원본 폴더/파일 없음 | ABSENT/EMPTY 또는 미설정 UNSUPPORTED. 접근 거부는 FAILED/PARTIAL과 AccessDenied |
@@ -97,7 +111,7 @@ Windows 11 회귀는 22631/26100 VM에서도 같은 Default/PC 절차를 수행�
 | V-07 | 알려진 여유 공간 부족, HGFS 여유 공간 미조회, 실행 중 공유 출력 오류를 각각 시험 | 부족은 사전 Stop/1, 미조회는 경고와 호스트 확인, 수집 중 오류는 PARTIAL/2 또는 FAILED/1. 로컬 폴백 없음 | 미실행 | 미실행 |
 | V-08 | 공격 없는 정상 VM, 사용자별 임의 이름·다른 확장자·빈 파일 및 미사용 메일 프로필 | 설정 범위의 사본/원본 연결 보존. 공격 결과물이나 특정 실행 파일 Prefetch 미존재만으로 PARTIAL이 되지 않음 | 미실행 | 미실행 |
 | V-09 | C: 성공·추가 시험 볼륨 실패, 사용자 A 성공·B 주 하이브 없음 | 원본별 결과 분리. 성공한 다른 볼륨/사용자가 누락을 가리지 않음 | 미실행 | 미실행 |
-| V-10 | 선택적 정상 미존재 / 필수 MISSING / 모듈 FAILED / 최종화 실패 | 아래 상태/코드 표와 일치. VMware 계획 제외만으로 실패 안 됨. 해시 이후 기존 파일 수정 없음 | 미실행 | 미실행 |
+| V-10 | 선택적 정상 미존재 / 필수 MISSING / 모듈 FAILED / 최종화 실패 | 아래 상태/코드 표와 일치. PC/DC에서 메모리 필수 누락은 전체 상태에 반영. 해시 이후 기존 파일 수정 없음 | 미실행 | 미실행 |
 
 ### 실행 상태와 종료 코드 확보
 
@@ -119,9 +133,9 @@ $runExitCode
 | 실질 증거 확보, 필수 조건 모두 COLLECTED, 수집 FAILED/PARTIAL 없음 | COMPLETE / 0 |
 | 일부 실질 증거 확보 + 모듈 실패/부분 수집/필수 MISSING 또는 REVIEW | PARTIAL / 2 |
 | 실질 증거 없음(보고서만 있음), 사전 점검·최종화·해시 오류 | FAILED / 1 |
-| 계획된 VMware 메모리 제외, 선택 Prefetch/PCA/브라우저 등의 정상 ABSENT/UNSUPPORTED만 있음 | 이 사유만으로 상태 하락 없음 |
+| 선택 Prefetch/PCA/브라우저 등의 정상 ABSENT/UNSUPPORTED만 있음 | 이 사유만으로 상태 하락 없음 |
 
-메모리 계획 제외는 외부 획득 완료가 아니다. Windows Server의 Prefetch 미존재를 재현하기 위해 SysMain/정책을 켜지 않는다. 선택 항목이라도 실제 접근/복사 오류 FAILED/PARTIAL은 정상 미존재와 구별한다. 공격 전 정상 VM도 시스템 필수 자료를 정상 확보하면 COMPLETE가 가능하다. 필수 하이브 등 실제 시스템 자료 누락은 원본별로 확인하며, 통과를 위해 앱·공격 코드를 실행하거나 흔적을 생성하지 않는다.
+PC/DC의 누락된 메모리나 Completed=false는 필수 증거 누락으로 처리한다. Windows Server의 Prefetch 미존재를 재현하기 위해 SysMain/정책을 켜지 않는다. 선택 항목이라도 실제 접근/복사 오류 FAILED/PARTIAL은 정상 미존재와 구별한다. 공격 전 정상 VM도 시스템 필수 자료를 정상 확보하면 COMPLETE가 가능하다. 필수 하이브 등 실제 시스템 자료 누락은 원본별로 확인하며, 통과를 위해 앱·공격 코드를 실행하거나 흔적을 생성하지 않는다.
 
 ### RawCopy UNC 실행과 직접 출력 (V-02)
 
@@ -159,7 +173,7 @@ Get-WinEvent -Path "$root\20_event_autorun\evtx\System.evtx" -MaxEvents 1
 
 호스트의 실제 여유 공간을 소모해 시험하지 않는다. 수집기 **시험용 설정 사본**에서 MinimumFreeBytes를 알려진 실제 공간보다 크게 지정하면 사전 Stop/1을 안전하게 확인할 수 있다. 이 시험은 '공간 사전 점검'이며 실제 파일 시스템 disk-full 시험을 했다고 기록하지 않는다.
 
-HGFS가 여유 공간을 반환하지 않으면 precheck_free_space 경고와 호스트에서 확인한 실제 여유 공간을 남긴다. 미조회만으로 비메모리 수집을 실패 처리하지 않지만, 실행 중 쓰기 실패는 실패/부분 수집이어야 한다. 실행 중 오류는 별도의 제한된 시험 공유/쿼터 또는 호스트에서 준비한 실패 공유로만 시험하며 정상 증거 공유를 끊지 않는다. 최종 보고서/로그/manifest 저장까지 실패하면 FAILED/1일 수 있으며 manifest 없음도 실패 증거로 보존한다.
+HGFS가 여유 공간을 반환하지 않으면 precheck_free_space 경고와 호스트에서 확인한 실제 여유 공간을 남긴다. 미조회로 메모리가 생략되면 필수 조건 미충족을 표시한다. 나머지 수집과 실행 중 쓰기 오류의 상태를 별도로 확인한다. 실행 중 오류는 별도의 제한된 시험 공유/쿼터 또는 호스트에서 준비한 실패 공유로만 시험하며 정상 증거 공유를 끊지 않는다. 최종 보고서/로그/manifest 저장까지 실패하면 FAILED/1일 수 있으며 manifest 없음도 실패 증거로 보존한다.
 
 ### 필수 조건 및 해시 최종화 확인 (V-08~10)
 

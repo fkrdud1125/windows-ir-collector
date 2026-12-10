@@ -18,7 +18,7 @@ try {
     . (Join-Path $repo 'modules\80_Report.ps1')
     $pc=Get-IRConfig -Name Collect -RepoRoot $repo -Profile PC
     $dc=Get-IRConfig -Name Collect -RepoRoot $repo -Profile DC
-    Assert-True ($pc.EvidenceConditions.Count -eq 4 -and $dc.EvidenceConditions.Count -eq 4) 'System evidence conditions lost profile/base settings.'
+    Assert-True ($pc.EvidenceConditions.Count -eq 5 -and $dc.EvidenceConditions.Count -eq 5) 'System evidence conditions lost profile/base settings.'
     Assert-True ($dc.RequiredEvidence -contains 'netstat_txt' -and $dc.RequiredEvidence -contains 'get_process_txt' -and $pc.RequiredEvidence -contains 'tasklist_txt') 'Mandatory volatile outputs lost.'
     Assert-True (-not ($dc.EvidenceConditions | Where-Object Name -eq prefetch_optional).Required -and -not ($pc.EvidenceConditions | Where-Object Name -eq prefetch_optional).Required) 'Normal Prefetch absence counted as failure.'
     $ctx=[pscustomobject]@{OutputRoot=$work;Config=[pscustomobject]@{RequiredEvidence=@();EventChannels=@();EvidenceConditions=@()};RequiredEvidence=@();DisabledModules=@()}

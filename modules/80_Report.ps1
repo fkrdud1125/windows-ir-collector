@@ -160,7 +160,6 @@ function Invoke-IRModule {
     $lines.Add(('Start UTC={0}; End UTC={1}' -f $Context.StartTime_UTC,$Context.EndTime_UTC))
     $lines.Add(('CollectionStatus={0}; ExitCode={1} (pre-hash; any finalization/hash failure overrides overall status to FAILED/1)' -f $Context.CollectionStatus,$Context.ExitCode))
     $lines.Add('Memory: '+$Context.MemoryReason)
-    $lines.Add('External VMware memory/disk acquisition is NOT verified by this collector. Preserve VM files separately.')
     if ($Context.DisabledModules.Count) {$lines.Add('Modules disabled by config: '+($Context.DisabledModules -join ', '))}
     foreach ($row in @($log | Where-Object {$_.Reason -match '^(WARNING:|SKIP MEMORY:|STOP:)'})) {$lines.Add($row.ItemName+': '+$row.Reason)}
     foreach ($status in 'SUCCESS','EMPTY','ABSENT','UNSUPPORTED','PARTIAL','FAILED') {$lines.Add(('{0}: {1}' -f $status,@($log | Where-Object {$_.Status -eq $status}).Count))}

@@ -103,14 +103,13 @@
 │   └─ _motw\<대상명>\<사용자폴더 또는 machine>\
 │       └─ <상대경로 또는 경로 SHA256>.Zone.Identifier  ADS를 독립 바이트 파일로 저장
 │
-├─ 30_memory\                                        FR-03 (Default만; PC/DC는 VMware 별도 획득)
-│   ├─ memory.raw                                    Default에서 WinPmem으로 확보한 이미지
+├─ 30_memory\                                        FR-03 (사건 메타데이터 직후 수집)
+│   ├─ memory.raw                                    WinPmem으로 확보한 라이브 RAM 이미지
 │   └─ memory_meta.json                              도구·버전·형식·시작/종료 시각·완료 여부
 │
 └─ 80_report\
     ├─ collection_log.csv                            항목·출처·시작/종료 시각·상태·사유·결과 파일
-    ├─ acquisition.csv                               원본 위치·원래 이름·취득 방식(Method: RawCopy, RegSave, FileCopy, WevtutilExport, Query)
-    │                                                메모리 도구용 Method 값은 도구 확정 후 추가
+    ├─ acquisition.csv                               원본 위치·원래 이름·취득 방식(Method: RawCopy, RegSave, FileCopy, WevtutilExport, Query, WinPmem)
     ├─ evidence_hashes.csv                           모든 최종 파일의 SHA-256 (목록 자신 제외)
     └─ summary.txt                                   사건·메모리 정책, 개발용 설정으로 꺼진 모듈, 사전 점검 경고
                                                      이어서: 상태별 건수, 실패·부분 수집 항목 요약
@@ -498,7 +497,7 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 "FR-04","Microsoft-Windows-WMI-Activity/Operational","Microsoft-Windows-WMI-Activity%4Operational.evtx","20_event_autorun\evtx\Microsoft-Windows-WMI-Activity%4Operational.evtx","WevtutilExport","SUCCESS","2026-12-01T02:38:02.000Z"
 ```
 
-- `Method`: `RawCopy`, `RegSave`, `FileCopy`, `WevtutilExport`, `Query` 중 하나. Default 메모리 도구용 값은 `WinPmem`이다.
+- `Method`: `RawCopy`, `RegSave`, `FileCopy`, `WevtutilExport`, `Query` 중 하나. 메모리 수집에 사용하는 값은 `WinPmem`이다.
 - 실제로 복사·내보낸 파일만 기록한다. 원래 없을 수 있는 보조 파일(-wal, -journal, .LOG1, .LOG2)이 없으면 기록하지 않는다.
 - acquisition의 Status는 파일 확보 결과이며, 항목 상태와 다를 수 있다. 예: 0건 EVTX는 collection_log EMPTY, acquisition SUCCESS
 
@@ -521,7 +520,7 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 
 `_Local` 값은 오프셋을 포함한다(예: `2026-12-01T11:30:00.000+09:00`).
 
-**30_memory\\memory_meta.json** (Default WinPmem만. 키 구성은 도구와 무관하게 유지)
+**30_memory\\memory_meta.json** (WinPmem 획득 메타데이터)
 
 | 키 | 내용 |
 |---|---|
@@ -531,23 +530,23 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 | `Completed` | 완료 여부(true/false). 중단본은 false |
 | `OutputFile` | 이미지 파일 이름 |
 | `FileSizeBytes` | 이미지 크기 |
-| `PhysicalMemoryBytes` | 실제 RAM 크기. FileSizeBytes와 비교해 이미지가 잘렸는지 확인하는 기준 |
+| `PhysicalMemoryBytes` | Windows가 보고한 물리 RAM 크기. 이미지 완료 여부는 WinPmem이 보고한 물리 주소 구간과 실제 출력 길이로 확인 |
 
 
 ## SkyLogis 적용 확장 (1.1.0-skylogis)
 
-기존 CSV 열, 여섯 상태, UTC ISO 8601과 BOM 규칙은 유지한다. 위 트리는 확보 가능한 산출물의 명세이며 미존재/실패/제외 파일은 항상 생기는 것이 아니다. PC/DC에서는 30_memory가 생성되지 않으며 VMware 완료를 추정하지 않는다. 기존 WinPmem 이미지는 Default의 memory.raw이고 실제 도구 Method는 WinPmem이다.
+기존 CSV 열, 여섯 상태, UTC ISO 8601과 BOM 규칙은 유지한다. 위 트리는 확보 가능한 산출물의 명세이며 미존재/실패/제외 파일은 항상 생기는 것이 아니다. PC/DC 필수 RAM 이미지 경로는 30_memory/memory.raw이며 실제 도구 Method는 WinPmem이다. 메모리 인수에는 Completed=true, physical_memory_image=COLLECTED, 해당 최종 manifest SHA-256의 독립 검증이 필요하다.
 
 ### 설정 및 역할
 
 - collect.json은 공통/기존 Windows 11 설정이다. collect-pc.json/collect-dc.json의 객체는 재귀 병합하며 EventChannels 및 RequiredEvidence는 추가/중복 제거한다. EvidenceConditions는 추가 병합하고 나머지 배열은 교체한다.
-- PC/DC는 모듈 23을 켜고 30을 끈다. 실행 인터페이스의 -Profile은 내부 CollectionProfile 매개변수 별칭이다.
+- PC/DC는 모듈 23과 30을 켜고 사건 메타데이터 직후 모듈 30을 실행한다. 실행 인터페이스의 -Profile은 내부 CollectionProfile 매개변수 별칭이다.
 - 결과는 기존 `<CaseId>_<HostName>_<UTC>` 구조이며 기존 폴더 재사용 금지, `.ir-run-id` CreateNew로 동시 실행을 차단한다. 표식은 사건 결과의 일부로 유지/해시한다.
-- 임시 컴파일/도구 작업 디렉터리는 결과의 `80_report/runtime`으로 지정하고 최종 해시 전에 삭제한다. 정리 실패 시 PARTIAL로 남기며 남은 파일도 해시한다. 수집기 폴더에 결과/캐시를 의도적으로 기록하지 않는다. Windows/PowerShell 자체의 시스템 흔적 발생은 피할 수 없다.
+- WinPmem의 내장 드라이버용 임시 파일은 자식 프로세스의 TEMP/TMP로 지정한 로컬 Windows Temp를 사용한다. RAM 이미지 출력은 결과 공유로 직접 지정한다. 수집기의 임시 작업 디렉터리는 결과의 `80_report/runtime`으로 지정하고 최종 해시 전에 삭제한다. 정리 실패 시 PARTIAL로 남기며 남은 파일도 해시한다. 수집기 폴더에 결과/캐시를 의도적으로 기록하지 않는다. Windows/PowerShell 자체의 시스템 흔적 발생은 피할 수 없다.
 
 ### 사건 정보 추가 필드
 
-system.json에 Operator, HostRole, Profile, CollectEnd_UTC/Local, ToolPrechecks, MemoryAcquisition, RequiredEvidence, MetadataWarnings를 추가한다. 기존 Tools는 실제 도구 사용/검증 목록이고 ToolPrechecks는 사전 점검 결과이다. 외부 VMware 계획은 `ExternalPlanned=true, ExternalVerified=false, Completed=false`이며 획득 완료의 증거가 아니다. 도구 실행 실패/공간 부족/옵션 제외는 Reason과 collection_log에서 구분한다.
+system.json에 Operator, HostRole, Profile, CollectEnd_UTC/Local, ToolPrechecks, MemoryAcquisition, RequiredEvidence, MetadataWarnings를 추가한다. 기존 Tools는 실제 도구 사용/검증 목록이고 ToolPrechecks는 사전 점검 결과이다. PC/DC의 MemoryAcquisition은 라이브 RAM 이미지 획득 상태를 기록한다. 도구 실행 실패/공간 부족/옵션 제외는 Reason과 collection_log에서 구분한다.
 
 ### 시스템별 설정 파일 CSV (기존 이름 유지)
 
@@ -573,7 +572,7 @@ EvidenceId는 날짜/호스트/RunId 임의 부분/일련번호로 구성한다.
 
 최종화 순서는 사건 종료 정보 갱신 → summary/collection_log/acquisition 저장 → 로그 쓰기 봉인 → 모든 최종 파일 열거 및 SHA-256 → manifest 저장이다. manifest 자신은 제외하며 이후 대상 파일을 쓰지 않는다. 봉인 이후 로그 쓰기는 오류이다. manifest가 이미 있으면 재최종화를 거부한다. 호스트 독립 검증 및 manifest 별도 인수 기록은 [실행 안내서](실행안내서.md)를 따른다.
 
-1.1.0의 필수 증거는 RequiredEvidence의 항목을 로그와 대조하여 COLLECTED/REVIEW/MISSING으로 표시한다. 1.1.1의 강화된 판정은 아래 확장을 따른다. 일부 파일 확보는 폴더 전체나 특정 악성 파일의 확보를 보증하지 않는다. 이 요약은 침해 여부 판정이 아니다. 기존 개발용 모듈 제외와 프로젝트 메모리 정책 제외는 이유를 구분하고 계획 제외를 FAILED로 집계하지 않는다.
+1.1.0의 필수 증거는 RequiredEvidence의 항목을 로그와 대조하여 COLLECTED/REVIEW/MISSING으로 표시한다. 1.1.1의 강화된 판정은 아래 확장을 따른다. 일부 파일 확보는 폴더 전체나 특정 악성 파일의 확보를 보증하지 않는다. 이 요약은 침해 여부 판정이 아니다. 개발용 모듈 제외와 실제 수집 실패는 이유를 구분한다. PC/DC의 필수 메모리 누락은 전체 상태에 반영한다.
 
 
 ## 후속 확장 (1.1.1-skylogis)
@@ -582,7 +581,7 @@ CSV 열/순서/인코딩은 그대로다. system.json의 RequiredEvidence 배열
 
 system.json에 CollectionStatus(COMPLETE/PARTIAL/FAILED), CollectionExitCode(0/2/1), IntegrityStatus(REQUIRES_FINAL_MANIFEST_VERIFICATION)를 추가한다. CollectionStatus는 해시 직전 수집 상태이며 summary도 같은 제한을 명시한다. 최종화/해시 실패가 나면 메인 콘솔 OverallStatus=FAILED 및 종료 코드 1이 우선한다. **실패를 표시하려고 해시한 system.json/summary/log를 다시 쓰지 않는다.** manifest의 FAILED 행/미생성과 호스트 독립 검증을 함께 확인한다. 무결성 PASS와 필수 증거 완전성은 별개이다.
 
-계획된 외부 메모리 제외 및 선택 항목의 정상 ABSENT/UNSUPPORTED는 전체 실패로 집계하지 않는다. 일부 증거가 있어도 모듈 FAILED/PARTIAL 또는 필수 MISSING/REVIEW이면 PARTIAL/2이다. 실질 증거 없이 보고서만 생성되면 FAILED/1이다. 세부 인수 절차는 [acceptance.md](../tests/acceptance.md)에 있다.
+선택 항목의 정상 ABSENT/UNSUPPORTED는 허용된다. PC/DC 메모리 실패나 생략은 필수 조건 미충족으로 남는다. 일부 증거가 있어도 모듈 FAILED/PARTIAL 또는 필수 MISSING/REVIEW이면 PARTIAL/2이다. 실질 증거 없이 보고서만 생성되면 FAILED/1이다. 세부 인수 절차는 [acceptance.md](../tests/acceptance.md)에 있다.
 
 ## 시스템 기준 정리 (1.2.0-skylogis)
 

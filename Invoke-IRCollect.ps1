@@ -1,5 +1,5 @@
 ﻿#Requires -Version 5.1
-<# One entry point; results and tool working files are written only under explicit OutputPath. #>
+<# One entry point; evidence is written under explicit OutputPath. WinPmem extracts its driver in Windows Temp. #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][ValidateNotNullOrEmpty()][string]$CaseId,
@@ -11,6 +11,9 @@ param(
 Set-StrictMode -Version 2.0
 $ErrorActionPreference='Stop'
 try {
+if ($SkipMemory -and $CollectionProfile -ne 'Default') {
+    throw "-SkipMemory conflicts with the required physical memory image for profile $CollectionProfile."
+}
 foreach ($m in 'Log','Tools','Common','Precheck') { Import-Module (Join-Path $PSScriptRoot "lib\$m.psm1") -Force -DisableNameChecking }
 $config=Get-IRConfig -Name Collect -RepoRoot $PSScriptRoot -Profile $CollectionProfile
 $tools=Get-IRConfig -Name Tools -RepoRoot $PSScriptRoot
@@ -26,7 +29,7 @@ if (-not $runtime) { throw 'Cannot create output-only runtime temporary director
 $previousTemp=@{TEMP=$env:TEMP;TMP=$env:TMP;TMPDIR=$env:TMPDIR}
 try {
     $env:TEMP=$runtime;$env:TMP=$runtime;$env:TMPDIR=$runtime
-# Legacy Default preserves memory-first order. PC/DC use external VMware acquisition before this script.
+# Capture physical memory immediately after case metadata, before other acquisition modules.
 $moduleNames=@('00_Case','30_Memory','10_Volatile','20_EventAutorun','21_NtfsRegistry','22_Activity','23_ScenarioArtifacts')
 foreach ($name in $moduleNames) {
     $start=Get-IRUtcNow

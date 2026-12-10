@@ -65,7 +65,7 @@
   },
   "Memory": {
     "ExternalAcquisition": false,
-    "Reason": "WinPmem enabled in Default profile"
+    "Reason": "Live physical memory acquisition with WinPmem"
   },
   "RequiredEvidence": [
     "Security",

@@ -2,12 +2,7 @@
   "Output": {
     "RequireNetworkPath": true
   },
-  "Memory": {
-    "ExternalAcquisition": true,
-    "Reason": "Project policy: VMware memory-inclusive snapshot separately planned or acquired by operator; collector has not verified acquisition."
-  },
   "Modules": {
-    "30_Memory": false,
     "23_ScenarioArtifacts": true
   },
   "ScenarioArtifacts": {
@@ -56,6 +51,15 @@
   },
   "RequiredEvidence": [],
   "EvidenceConditions": [
+    {
+      "Name": "physical_memory_image",
+      "Kind": "File",
+      "Required": true,
+      "ItemId": "FR-03",
+      "LogItemPattern": "physical_memory",
+      "SourcePattern": "PhysicalMemory",
+      "OutputPattern": "30_memory\\memory.raw"
+    },
     {
       "Name": "prefetch_optional",
       "Kind": "File",
