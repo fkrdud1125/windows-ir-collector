@@ -66,23 +66,23 @@ function Get-SCZoneRelativePath {
     finally {$sha.Dispose()}
     return ('23_scenario_artifacts\_motw\{0}\{1}\_long\{2}.Zone.Identifier' -f $TargetName,$Label,$key)
 }
-Full output paths at or below this length keep the original relative layout.
-VMware shared folders (HGFS) reject longer paths even with the \?\ prefix, so longer ones are redirected.
+# Full output paths at or below this length keep the original relative layout.
+# VMware shared folders (HGFS) reject longer paths even with the \\?\ prefix, so longer ones are redirected.
 $script:SCMaxOutputPathLength=240
-Purpose: choose the copy destination, keeping the original layout unless the full output path is too long.
-Input: target name, user label, source-relative path, output root. Output: result-root relative destination.
-Redirected copies go to long<Target><Label><SHA256 32 hex of relative path><file name> (or <hash><extension>);
-scenario_files.csv and acquisition.csv keep SourcePath -> OutputFile, so the original location stays recorded.
+# Purpose: choose the copy destination, keeping the original layout unless the full output path is too long.
+# Input: target name, user label, source-relative path, output root. Output: result-root relative destination.
+# Redirected copies go to _long\<Target>\<Label>\<SHA256 32 hex of relative path>_<file name> (or <hash><extension>);
+# scenario_files.csv and acquisition.csv keep SourcePath -> OutputFile, so the original location stays recorded.
 function Get-SCOutputRelativePath {
     param([string]$TargetName,[string]$Label,[string]$RelativePath,[string]$OutputRoot)
-    $normal=Join-Path ('23_scenario_artifacts{0}{1}' -f $TargetName,$Label) $RelativePath
-    $root=$OutputRoot.TrimEnd('','/')
+    $normal=Join-Path ('23_scenario_artifacts\{0}\{1}' -f $TargetName,$Label) $RelativePath
+    $root=$OutputRoot.TrimEnd('\','/')
     if ($root.Length+1+$normal.Length -le $script:SCMaxOutputPathLength) {return $normal}
     $sha=[Security.Cryptography.SHA256]::Create()
     try {$key=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($RelativePath)))).Replace('-','').Substring(0,32).ToLowerInvariant()}
     finally {$sha.Dispose()}
-    $folder='23_scenarioartifacts_long{0}{1}' -f $TargetName,$Label
-    $named=Join-Path $folder ($key+''+[IO.Path]::GetFileName($RelativePath))
+    $folder='23_scenario_artifacts\_long\{0}\{1}' -f $TargetName,$Label
+    $named=Join-Path $folder ($key+'_'+[IO.Path]::GetFileName($RelativePath))
     if ($root.Length+1+$named.Length -le $script:SCMaxOutputPathLength) {return $named}
     $extension=[IO.Path]::GetExtension($RelativePath)
     if ($extension.Length -gt 16) {$extension=''}
