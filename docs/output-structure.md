@@ -100,6 +100,8 @@
 ├─ 23_scenario_artifacts\                            FR-07 (PC/DC)
 │   ├─ scenario_files.csv                            파일 메타데이터·사본 SHA-256·MOTW 상태
 │   ├─ <대상명>\<사용자폴더 또는 machine>\<상대경로>    확보한 원본 내용의 사본
+│   ├─ _long\<대상명>\<사용자폴더 또는 machine>\
+│   │   └─ <상대경로 SHA256 32자>_<파일명> 또는 <해시><확장자>  전체 결과 경로가 240자를 넘는 사본
 │   └─ _motw\<대상명>\<사용자폴더 또는 machine>\
 │       └─ <상대경로 또는 경로 SHA256>.Zone.Identifier  ADS를 독립 바이트 파일로 저장
 │
@@ -134,10 +136,10 @@
 - 적용 범위: **80_report를 제외한 모든 수집 데이터 CSV**
 - 위치: 맨 끝 두 열
 
-| 열 | 내용 |
-|---|---|
-| `ObservedTime_UTC` | 해당 행을 조회한 시각 |
-| `ErrorReason` | 사유 코드. 정상이면 빈 값 |
+| 열                 | 내용                      |
+| ------------------ | ------------------------- |
+| `ObservedTime_UTC` | 해당 행을 조회한 시각     |
+| `ErrorReason`      | 사유 코드. 정상이면 빈 값 |
 
 ### 1.3 열 이름
 
@@ -148,11 +150,11 @@
 
 ### 1.4 사용자 관련 열
 
-| 구분 | 열 | 적용 |
-|---|---|---|
-| 로컬 사용자 | `UserName`, `UserSid` | 프로세스 소유자, 로그인 세션, 사용자별 레지스트리·파일 등 이 PC의 사용자를 가리키는 경우 |
-| 실행 계정 | `Account` | 서비스·예약 작업의 실행 계정. `LocalSystem`처럼 SID로 바로 바꿀 수 없는 계정 이름이 오므로 이름 그대로 기록 |
-| 원격 접속자 | `ClientUserName` | SMB 세션·열린 파일의 원격 접속 사용자. 상대 PC 기준 이름 그대로 기록 |
+| 구분        | 열                    | 적용                                                                                                        |
+| ----------- | --------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 로컬 사용자 | `UserName`, `UserSid` | 프로세스 소유자, 로그인 세션, 사용자별 레지스트리·파일 등 이 PC의 사용자를 가리키는 경우                    |
+| 실행 계정   | `Account`             | 서비스·예약 작업의 실행 계정. `LocalSystem`처럼 SID로 바로 바꿀 수 없는 계정 이름이 오므로 이름 그대로 기록 |
+| 원격 접속자 | `ClientUserName`      | SMB 세션·열린 파일의 원격 접속 사용자. 상대 PC 기준 이름 그대로 기록                                        |
 
 SID를 조회할 수 없으면 `UserSid`는 비우고 ErrorReason에 `SidNotResolved: UserSid`를 기록한다.
 SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우고 ErrorReason에 `SidNotResolved: UserName`을 기록한다.
@@ -184,15 +186,15 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 
 ### 1.6 ErrorReason 사유 코드
 
-| 코드 | 의미 | 쓰는 곳 |
-|---|---|---|
-| `Restricted` | 시스템 특성상 원래 조회가 제한되는 정보 | 칸 |
-| `AccessDenied` | 예상하지 못한 권한 부족 | 칸, 항목 |
-| `NotFound` | 참조 대상 없음(예: 실행 파일이 삭제됨) | 칸 |
-| `SidNotResolved` | SID 변환 실패 | 칸 |
-| `QueryFailed` | 그 밖의 조회 오류 | 칸, 항목 |
-| `TargetAbsent` | 수집 대상 자체가 없음 | 항목 |
-| `NotSupported` | 이 환경에서 지원하지 않음 | 항목 |
+| 코드             | 의미                                    | 쓰는 곳  |
+| ---------------- | --------------------------------------- | -------- |
+| `Restricted`     | 시스템 특성상 원래 조회가 제한되는 정보 | 칸       |
+| `AccessDenied`   | 예상하지 못한 권한 부족                 | 칸, 항목 |
+| `NotFound`       | 참조 대상 없음(예: 실행 파일이 삭제됨)  | 칸       |
+| `SidNotResolved` | SID 변환 실패                           | 칸       |
+| `QueryFailed`    | 그 밖의 조회 오류                       | 칸, 항목 |
+| `TargetAbsent`   | 수집 대상 자체가 없음                   | 항목     |
+| `NotSupported`   | 이 환경에서 지원하지 않음               | 항목     |
 
 - 칸 단위 오류: `코드: 열이름` 형식. 여러 개면 `; `로 연결한다.
   - 예: `Restricted: Path; Restricted: CommandLine`
@@ -204,17 +206,17 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 
 ### 2.1 상태 6종 판단 기준
 
-| 상태 | 기준 | 예시 |
-|---|---|---|
-| SUCCESS | 조회 성공, 결과 있음. 필수 열은 모두 채움(Restricted로 비운 것은 허용) | 보호 프로세스의 경로를 Restricted로 비움 |
-| EMPTY | 조회 성공, 결과 0건 | SMB 세션 조회 성공, 접속 세션 없음 |
-| ABSENT | 수집 대상 자체가 없음 | Firefox 미설치 |
-| UNSUPPORTED | 이 환경에서 기능 자체를 지원하지 않음 | 폴더가 없고 build < 22621인 PCA |
-| PARTIAL | 아래 중 하나에 해당하는 경우 | |
-| | 예상하지 못한 오류로 필수 열이 빈 행이 있음 | 일반 프로세스의 Name을 QueryFailed로 못 읽음 |
-| | 항목 단위로 일부만 확보함 | 대상 파일 10개 중 7개만 복사 |
-| | 원본이 아닌 사본(RegSave 등)으로 확보함 | RawCopy 실패로 reg save 사용 |
-| FAILED | 시도했으나 오류로 확보하지 못함 | 파일 잠금, 명령 실행 오류 |
+| 상태        | 기준                                                                   | 예시                                         |
+| ----------- | ---------------------------------------------------------------------- | -------------------------------------------- |
+| SUCCESS     | 조회 성공, 결과 있음. 필수 열은 모두 채움(Restricted로 비운 것은 허용) | 보호 프로세스의 경로를 Restricted로 비움     |
+| EMPTY       | 조회 성공, 결과 0건                                                    | SMB 세션 조회 성공, 접속 세션 없음           |
+| ABSENT      | 수집 대상 자체가 없음                                                  | Firefox 미설치                               |
+| UNSUPPORTED | 이 환경에서 기능 자체를 지원하지 않음                                  | 폴더가 없고 build < 22621인 PCA              |
+| PARTIAL     | 아래 중 하나에 해당하는 경우                                           |                                              |
+|             | 예상하지 못한 오류로 필수 열이 빈 행이 있음                            | 일반 프로세스의 Name을 QueryFailed로 못 읽음 |
+|             | 항목 단위로 일부만 확보함                                              | 대상 파일 10개 중 7개만 복사                 |
+|             | 원본이 아닌 사본(RegSave 등)으로 확보함                                | RawCopy 실패로 reg save 사용                 |
+| FAILED      | 시도했으나 오류로 확보하지 못함                                        | 파일 잠금, 명령 실행 오류                    |
 
 필수 열은 4장의 파일별 정의에 `필수:`로 표시한다.
 
@@ -229,12 +231,12 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 
 ### 2.2 상태별 CSV 처리
 
-| 상태 | CSV 내용 |
-|---|---|
-| SUCCESS | 확보한 데이터 행 |
-| PARTIAL | 확보한 데이터 행(0행일 수 있음). 0행이면 열 제목만 쓰고 상태 표시 행은 넣지 않는다(예: HKLM 쪽 0건 + 하이브 미로드 사용자) |
-| EMPTY | 열 제목만 |
-| ABSENT, UNSUPPORTED, FAILED | 열 제목 + 상태 표시 행 한 줄. ObservedTime_UTC와 ErrorReason(코드만)을 채우고 나머지는 빈 칸 |
+| 상태                        | CSV 내용                                                                                                                   |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| SUCCESS                     | 확보한 데이터 행                                                                                                           |
+| PARTIAL                     | 확보한 데이터 행(0행일 수 있음). 0행이면 열 제목만 쓰고 상태 표시 행은 넣지 않는다(예: HKLM 쪽 0건 + 하이브 미로드 사용자) |
+| EMPTY                       | 열 제목만                                                                                                                  |
+| ABSENT, UNSUPPORTED, FAILED | 열 제목 + 상태 표시 행 한 줄. ObservedTime_UTC와 ErrorReason(코드만)을 채우고 나머지는 빈 칸                               |
 
 상태 표시 행은 데이터가 아닙니다. 그래서 `RecordCount`에 포함하지 않습니다. 실행 안내서에는 "필수 열이 모두 빈 칸이고 ErrorReason만 있는 행은 상태 표시 행이며 데이터가 아니다"라고 명시합니다.
 
@@ -248,12 +250,12 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 
 ## 3. 수집 범위 결정 사항 (팀 결정, 필요 시 발주처 확인)
 
-| 항목 | 결정 |
-|---|---|
-| 네트워크 주소 체계 | TCP, UDP, 라우팅, 이웃(ARP) 정보 모두 IPv4·IPv6 포함. `AddressFamily` 열로 구분 |
-| SMB 공유 | 기본 관리 공유(`C$`, `ADMIN$`, `IPC$` 등) 포함. 공격자가 내부 이동에 쓰는 대상이기 때문 |
-| 로그인 세션 | 실제 로그인한 사용자 세션(콘솔, 원격 데스크톱)만 수집. 서비스용 인증 세션은 제외 |
-| 레지스트리 사용자 구분 | HKCU 대신 `HKU`와 `UserSid`로 표기 |
+| 항목                   | 결정                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------- |
+| 네트워크 주소 체계     | TCP, UDP, 라우팅, 이웃(ARP) 정보 모두 IPv4·IPv6 포함. `AddressFamily` 열로 구분         |
+| SMB 공유               | 기본 관리 공유(`C$`, `ADMIN$`, `IPC$` 등) 포함. 공격자가 내부 이동에 쓰는 대상이기 때문 |
+| 로그인 세션            | 실제 로그인한 사용자 세션(콘솔, 원격 데스크톱)만 수집. 서비스용 인증 세션은 제외        |
+| 레지스트리 사용자 구분 | HKCU 대신 `HKU`와 `UserSid`로 표기                                                      |
 
 ## 4. 파일별 형식
 
@@ -450,7 +452,6 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 "PC01\kim","S-1-5-21-111-222-333-1001","C:\Users\kim\Downloads\invoice.exe","3","https://mail.example.com/","https://files.example.net/invoice.exe","2026-11-30T14:58:40.000Z","2026-12-01T02:50:20.000Z",""
 ```
 
-
 ## 5. 80_report (공통 열 없음)
 
 **collection_log.csv**
@@ -471,13 +472,13 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 - 개발용 설정(`collect.json`의 `Modules`)으로 꺼진 모듈: 모듈당 한 행, Status `UNSUPPORTED`, Reason `module disabled by config (development only)`
 - 사전 점검 결과(경고 포함): ItemId `TR-02`, ItemName `precheck_<점검 이름>`으로 점검 항목당 한 행
 
-  | 점검 결과 | Status | Reason |
-  |---|---|---|
-  | 통과 | `SUCCESS` | 빈 값 |
-  | 경고 후 진행(저장 경로가 시스템 드라이브 등) | `SUCCESS` | `WARNING: <상세>` |
-  | 공간 부족으로 메모리 수집만 생략 | `SUCCESS` | `SKIP MEMORY: <상세>` |
-  | OS 빌드 미지원(경고 후 진행) | `UNSUPPORTED` | `WARNING: <상세>` |
-  | 중단(관리자 권한 없음, 32비트 PowerShell, 저장 경로 없음·쓰기 불가) | `FAILED` | `STOP: <상세>` |
+  | 점검 결과                                                           | Status        | Reason                |
+  | ------------------------------------------------------------------- | ------------- | --------------------- |
+  | 통과                                                                | `SUCCESS`     | 빈 값                 |
+  | 경고 후 진행(저장 경로가 시스템 드라이브 등)                        | `SUCCESS`     | `WARNING: <상세>`     |
+  | 공간 부족으로 메모리 수집만 생략                                    | `SUCCESS`     | `SKIP MEMORY: <상세>` |
+  | OS 빌드 미지원(경고 후 진행)                                        | `UNSUPPORTED` | `WARNING: <상세>`     |
+  | 중단(관리자 권한 없음, 32비트 PowerShell, 저장 경로 없음·쓰기 불가) | `FAILED`      | `STOP: <상세>`        |
 
   경고는 점검 자체가 정상으로 끝났고 수집도 계속되므로 FAILED로 집계하지 않는다. summary.txt는 Reason 접두사(`WARNING:`, `SKIP MEMORY:`, `STOP:`)로 골라 맨 위에 표시한다.
 
@@ -505,33 +506,32 @@ SID는 있는데 계정 이름으로 바꿀 수 없으면 `UserName`은 비우�
 
 **00_case\\system.json**
 
-| 키 | 내용 |
-|---|---|
-| `CaseId` | 사건 번호 |
-| `RunId` | 실행 ID (`YYYYMMDD_HHMMSS_<UUID 8자리>`) |
-| `ScriptVersion` | 수집 스크립트 버전 |
-| `HostName` | 호스트명 |
-| `Edition`, `Version`, `Build` | Windows 에디션, 버전(예: 23H2), 빌드(예: 22631.4460) |
-| `TimeZone` | 시간대 이름과 UTC 오프셋 |
-| `BootTime_UTC`, `BootTime_Local` | 부팅 시각 |
-| `CollectStart_UTC`, `CollectStart_Local` | 수집 시작 시각 |
-| `CollectEnd_UTC`, `CollectEnd_Local` | 수집 종료 시각 |
-| `Tools` | 이번 실행에서 해시를 확인하고 사용한 외부 도구 목록. `[{ "Name", "Version", "Sha256", "Verified": true/false }]`. 사용한 도구가 없으면 `[]` |
+| 키                                       | 내용                                                                                                                                        |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CaseId`                                 | 사건 번호                                                                                                                                   |
+| `RunId`                                  | 실행 ID (`YYYYMMDD_HHMMSS_<UUID 8자리>`)                                                                                                    |
+| `ScriptVersion`                          | 수집 스크립트 버전                                                                                                                          |
+| `HostName`                               | 호스트명                                                                                                                                    |
+| `Edition`, `Version`, `Build`            | Windows 에디션, 버전(예: 23H2), 빌드(예: 22631.4460)                                                                                        |
+| `TimeZone`                               | 시간대 이름과 UTC 오프셋                                                                                                                    |
+| `BootTime_UTC`, `BootTime_Local`         | 부팅 시각                                                                                                                                   |
+| `CollectStart_UTC`, `CollectStart_Local` | 수집 시작 시각                                                                                                                              |
+| `CollectEnd_UTC`, `CollectEnd_Local`     | 수집 종료 시각                                                                                                                              |
+| `Tools`                                  | 이번 실행에서 해시를 확인하고 사용한 외부 도구 목록. `[{ "Name", "Version", "Sha256", "Verified": true/false }]`. 사용한 도구가 없으면 `[]` |
 
 `_Local` 값은 오프셋을 포함한다(예: `2026-12-01T11:30:00.000+09:00`).
 
 **30_memory\\memory_meta.json** (WinPmem 획득 메타데이터)
 
-| 키 | 내용 |
-|---|---|
-| `Tool`, `ToolVersion` | 사용 도구와 버전 |
-| `ImageFormat` | 이미지 형식 |
-| `StartTime_UTC`, `EndTime_UTC` | 수집 시작·종료 시각 |
-| `Completed` | 완료 여부(true/false). 중단본은 false |
-| `OutputFile` | 이미지 파일 이름 |
-| `FileSizeBytes` | 이미지 크기 |
-| `PhysicalMemoryBytes` | Windows가 보고한 물리 RAM 크기. 이미지 완료 여부는 WinPmem이 보고한 물리 주소 구간과 실제 출력 길이로 확인 |
-
+| 키                             | 내용                                                                                                       |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `Tool`, `ToolVersion`          | 사용 도구와 버전                                                                                           |
+| `ImageFormat`                  | 이미지 형식                                                                                                |
+| `StartTime_UTC`, `EndTime_UTC` | 수집 시작·종료 시각                                                                                        |
+| `Completed`                    | 완료 여부(true/false). 중단본은 false                                                                      |
+| `OutputFile`                   | 이미지 파일 이름                                                                                           |
+| `FileSizeBytes`                | 이미지 크기                                                                                                |
+| `PhysicalMemoryBytes`          | Windows가 보고한 물리 RAM 크기. 이미지 완료 여부는 WinPmem이 보고한 물리 주소 구간과 실제 출력 길이로 확인 |
 
 ## SkyLogis 적용 확장 (1.1.0-skylogis)
 
@@ -574,7 +574,6 @@ EvidenceId는 날짜/호스트/RunId 임의 부분/일련번호로 구성한다.
 
 1.1.0의 필수 증거는 RequiredEvidence의 항목을 로그와 대조하여 COLLECTED/REVIEW/MISSING으로 표시한다. 1.1.1의 강화된 판정은 아래 확장을 따른다. 일부 파일 확보는 폴더 전체나 특정 악성 파일의 확보를 보증하지 않는다. 이 요약은 침해 여부 판정이 아니다. 개발용 모듈 제외와 실제 수집 실패는 이유를 구분한다. PC/DC의 필수 메모리 누락은 전체 상태에 반영한다.
 
-
 ## 후속 확장 (1.1.1-skylogis)
 
 CSV 열/순서/인코딩은 그대로다. system.json의 RequiredEvidence 배열은 기존 Requirement/Status/MatchingItems/AcquiredItems에 Required/Target/SourcePath/OutputFiles/Reason을 추가한다. 하나의 Requirement라도 원본 볼륨·사용자별로 여러 결과가 있을 수 있다. Target/SourcePath를 함께 식별자로 읽는다. 기존 문자열과 EvidenceConditions 파일 조건을 모두 평가한다. 조건 형식과 PC/DC 정책은 [필수 증거 명세](required-evidence.md)를 따른다.
@@ -587,5 +586,5 @@ system.json에 CollectionStatus(COMPLETE/PARTIAL/FAILED), CollectionExitCode(0/2
 
 특정 공격 파일 조건과 전체 볼륨 후보 탐색을 제거했다. 기존 CSV 구조는 유지하지만 PC Target 출력 이름은 downloads/temp/documents이고 Documents 전체를 포함한다. Kind=Scenario 조건은 더 이상 지원하지 않으므로 코드와 설정을 함께 배포한다. 현재 정책은 [필수 증거 명세](required-evidence.md)를 따른다.
 
-
 1.2.2: 모듈 23 MOTW의 원본 상대 경로가 64자를 넘으면 상대 경로 UTF-8 바이트의 SHA256을 `_long` 하위 sidecar 파일명으로 사용한다. 대상/사용자별 디렉터리는 유지하며 scenario_files.csv의 SourcePath와 ZoneIdentifierFile로 대응한다. 짧은 상대 경로는 기존 배치를 유지한다. MOTW 오류는 해당 파일의 PARTIAL/FAILED 사유로 남기고 이후 파일을 계속 수집한다. 본문 파일명과 CSV 열은 바꾸지 않는다.
+

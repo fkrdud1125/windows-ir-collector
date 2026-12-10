@@ -67,6 +67,29 @@ function Get-SCZoneRelativePath {
     return ('23_scenario_artifacts\_motw\{0}\{1}\_long\{2}.Zone.Identifier' -f $TargetName,$Label,$key)
 }
 
+Full output paths at or below this length keep the original relative layout.
+VMware shared folders (HGFS) reject longer paths even with the \?\ prefix, so longer ones are redirected.
+$script:SCMaxOutputPathLength=240
+Purpose: choose the copy destination, keeping the original layout unless the full output path is too long.
+Input: target name, user label, source-relative path, output root. Output: result-root relative destination.
+Redirected copies go to long<Target><Label><SHA256 32 hex of relative path><file name> (or <hash><extension>);
+scenario_files.csv and acquisition.csv keep SourcePath -> OutputFile, so the original location stays recorded.
+function Get-SCOutputRelativePath {
+    param([string]$TargetName,[string]$Label,[string]$RelativePath,[string]$OutputRoot)
+    $normal=Join-Path ('23_scenario_artifacts{0}{1}' -f $TargetName,$Label) $RelativePath
+    $root=$OutputRoot.TrimEnd('','/')
+    if ($root.Length+1+$normal.Length -le $script:SCMaxOutputPathLength) {return $normal}
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try {$key=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($RelativePath)))).Replace('-','').Substring(0,32).ToLowerInvariant()}
+    finally {$sha.Dispose()}
+    $folder='23_scenarioartifacts_long{0}{1}' -f $TargetName,$Label
+    $named=Join-Path $folder ($key+''+[IO.Path]::GetFileName($RelativePath))
+    if ($root.Length+1+$named.Length -le $script:SCMaxOutputPathLength) {return $named}
+    $extension=[IO.Path]::GetExtension($RelativePath)
+    if ($extension.Length -gt 16) {$extension=''}
+    return Join-Path $folder ($key+$extension)
+}
+
 # Copy Zone.Identifier as independent bytes, so HGFS ADS support is not required.
 function Copy-SCZoneIdentifier {
     param([string]$Source,[string]$RelativeDestination)
@@ -131,11 +154,12 @@ function Invoke-SCTarget {
         $set=Get-SCFileSet -Root $source -Target $Target -Limits $Limits
         $issues=New-Object System.Collections.Generic.List[string]
         foreach ($problem in $set.Problems) {$issues.Add($problem)}
-        $copied=0;[long]$bytes=0
+        $copied=0;$redirected=0;[long]$bytes=0
         foreach ($file in $set.Files) {
             $sourceFile=ConvertFrom-IRLongPath $file.FullName
             $relative=$sourceFile.Substring($source.TrimEnd('\','/').Length+1)
-            $destination=Join-Path ('23_scenario_artifacts\{0}\{1}' -f $targetName,$label) $relative
+            $destination=Get-SCOutputRelativePath -TargetName $targetName -Label $label -RelativePath $relative -OutputRoot $Context.OutputRoot
+            if (($destination -replace '/','\').StartsWith('23_scenario_artifacts\_long\')) {$redirected++}
             $row=[ordered]@{Target=$targetName;UserName=$(if ($User) {$User.UserName} else {''});SourcePath=$sourceFile;OutputFile=$destination
                 FileName=$file.Name;SizeBytes=$file.Length;CreationTime_UTC=(ConvertTo-IRUtcString $file.CreationTimeUtc);LastWriteTime_UTC=(ConvertTo-IRUtcString $file.LastWriteTimeUtc)
                 AcquiredTime_UTC='';SHA256='';Status='FAILED';ZoneIdentifierFile='';ZoneIdentifierStatus='';ObservedTime_UTC=(Get-IRUtcNow);ErrorReason=''}
@@ -162,7 +186,8 @@ function Invoke-SCTarget {
             if ($zone.Status -eq 'FAILED') {$issues.Add($file.FullName+': MOTW '+$zone.Reason);$row.ErrorReason=(@($row.ErrorReason,$zone.ErrorCode) | Where-Object {$_}) -join '; ';if ($row.Status -eq 'SUCCESS') {$row.Status='PARTIAL'}}
             $Manifest.Add([pscustomobject]$row)
         }
-        $note='Source='+$source+'; '+[string]$Target.PathBasis
+        if ($redirected) {$note+=('; LongPathRedirected: '+$redirected+' file(s) stored under 23_scenario_artifacts\_long\'+$targetName+'\'+$label+' (see scenario_files.csv SourcePath)')}
+        
         if ($targetName -eq 'thunderbird') {
             $mailWarning=Get-SCThunderbirdWarning -Root $source
             $note+='; '+$mailWarning

@@ -77,6 +77,17 @@ try {
         $limits.MaxFiles=10;$limits.MaxScannedEntries=1
         $set=Get-SCFileSet -Root $tree -Target $target -Limits $limits
         Assert-True ($set.Files.Count -le 1 -and $set.Problems.Count -gt 0) 'Scenario scan bound failed.'
+         # Long output paths are redirected under _long with a stable hash name; short ones keep the original layout.
+        $shortRoot='C:\IR\case'
+        $short=Get-SCOutputRelativePath -TargetName thunderbird -Label 'EMP-014_1122' -RelativePath 'Profiles\a\prefs.js' -OutputRoot $shortRoot
+        Assert-True ($short -notmatch '_long' -and $short -match 'prefs\.js$') 'Short scenario path was redirected.'
+        $longRoot='\\vmware-host\Shared Folders\IR-Windows-Evidence\LAB-PC-20261210T034041Z-2b635049_SKY-PC01_20261210T034043Z'
+        $deep='Profiles\fytdegbg.default-release\storage\default\moz-extension+++6f1df20c-af0c-4e3a-a406-4de14164226b^userContextId=4294967295\idb\3647222921wleabcEoxlt-eengsairo.sqlite-wal'
+        $first=Get-SCOutputRelativePath -TargetName thunderbird -Label 'EMP-014_1122' -RelativePath $deep -OutputRoot $longRoot
+        $again=Get-SCOutputRelativePath -TargetName thunderbird -Label 'EMP-014_1122' -RelativePath $deep -OutputRoot $longRoot
+        $other=Get-SCOutputRelativePath -TargetName thunderbird -Label 'EMP-014_1122' -RelativePath ($deep+'2') -OutputRoot $longRoot
+        Assert-True (($first -replace '/','\').StartsWith('23_scenario_artifacts\_long\thunderbird\EMP-014_1122') -and $first -eq $again -and $first -ne $other) 'Long scenario path redirect is not stable/unique.'
+        Assert-True ($longRoot.Length+1+$first.Length -le 240) 'Redirected scenario path still exceeds the limit.'
     }
     # Runtime-independent role checks: only CIM/service responses are simulated, never OS success.
     & (Get-Module Precheck) {
