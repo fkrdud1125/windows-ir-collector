@@ -3,16 +3,16 @@
 [CmdletBinding()]
 param([Parameter(Mandatory=$true)][string]$Root)
 $ErrorActionPreference='Stop'
-Purpose: add the Win32 extended-length prefix so Windows PowerShell 5.1 can open paths of 260+ characters.
-Input: full local or UNC path. Output: \?\ or \?\UNC\ prefixed path on Windows; unchanged elsewhere. Kept local: the verifier does not load collector libraries.
+# Purpose: add the Win32 extended-length prefix so Windows PowerShell 5.1 can open paths of 260+ characters.
+# Input: full local or UNC path. Output: \\?\ or \\?\UNC\ prefixed path on Windows; unchanged elsewhere. Kept local: the verifier does not load collector libraries.
 function ConvertTo-VerifyLongPath {
     param([Parameter(Mandatory=$true)][string]$Path)
-    if ([IO.Path]::DirectorySeparatorChar -ne '') {return $Path}
-    if ($Path.StartsWith('\?')) {return $Path}
-    if ($Path.StartsWith('\')) {return '\?\UNC'+$Path.Substring(2)}
-    return '\?'+$Path
+    if ([IO.Path]::DirectorySeparatorChar -ne '\') {return $Path}
+    if ($Path.StartsWith('\\?\')) {return $Path}
+    if ($Path.StartsWith('\\')) {return '\\?\UNC\'+$Path.Substring(2)}
+    return '\\?\'+$Path
 }
-Purpose: SHA-256 of a file opened read-only through the long-path prefix. Input: prefixed path. Output: {Length; Hash}.
+# Purpose: SHA-256 of a file opened read-only through the long-path prefix. Input: prefixed path. Output: {Length; Hash}.
 function Get-VerifyFileDigest {
     param([Parameter(Mandatory=$true)][string]$Path)
     $stream=$null;$algorithm=$null
@@ -24,9 +24,9 @@ function Get-VerifyFileDigest {
         return [pscustomobject]@{Length=$length;Hash=$hash}
     } finally {if ($stream) {$stream.Dispose()};if ($algorithm) {$algorithm.Dispose()}}
 }
-$rootPath=[IO.Path]::GetFullPath($Root).TrimEnd('','/')
+$rootPath=[IO.Path]::GetFullPath($Root).TrimEnd('\','/')
 $longRoot=ConvertTo-VerifyLongPath $rootPath
-$manifest=Join-Path $rootPath '80_report\evidencehashes.csv'
+$manifest=Join-Path $rootPath '80_report\evidence_hashes.csv'
 $rows=@(Import-Csv -LiteralPath $manifest)
 if (-not $rows.Count) {throw 'Manifest is empty.'}
 $seen=@{};$errors=New-Object System.Collections.Generic.List[string]
@@ -35,8 +35,8 @@ foreach ($row in $rows) {
     if ([IO.Path]::IsPathRooted($relative) -or $relative -match ':' -or @($relative -split '[\/]') -contains '..') {throw ('Unsafe manifest path: '+$relative)}
     # GetFullPath rejects 260+ character paths on Windows PowerShell 5.1, so normalize the already-validated relative path by hand.
     $segments=@($relative -split '[\/]')
-    if (@($segments | Where-Object {$ -eq '' -or $ -eq '.'}).Count) {throw ('Unsafe manifest path: '+$relative)}
-    $relative=$segments -join ''
+    if (@($segments | Where-Object {$_ -eq '' -or $_ -eq '.'}).Count) {throw ('Unsafe manifest path: '+$relative)}
+    $relative=$segments -join '\'
     $full=$rootPath+[IO.Path]::DirectorySeparatorChar+($segments -join [IO.Path]::DirectorySeparatorChar)
     if ($full -eq $manifest) {throw 'Manifest path leaves evidence root or hashes itself.'}
     if ($seen.ContainsKey($relative)) {throw ('Duplicate manifest entry: '+$relative)}
@@ -48,10 +48,10 @@ foreach ($row in $rows) {
         $digest=Get-VerifyFileDigest $longFull
         if ($digest.Length -ne [long]$row.SizeBytes) {throw 'Size mismatch.'}
         if ($digest.Hash -ine $row.SHA256) {throw 'SHA256 mismatch.'}
-    } catch {$errors.Add($relative+': '+$.Exception.Message)}
+    } catch {$errors.Add($relative+': '+$_.Exception.Message)}
 }
-Detect added files, not only modified/missing files in the manifest.
-Walk with the prefixed root so deep directories stay reachable; relative names are taken after the prefixed root.
+# Detect added files, not only modified/missing files in the manifest.
+# Walk with the prefixed root so deep directories stay reachable; relative names are taken after the prefixed root.
 $longManifest=ConvertTo-VerifyLongPath $manifest
 $stack=New-Object System.Collections.Generic.Stack[string];$stack.Push($longRoot)
 while ($stack.Count) {
@@ -59,7 +59,7 @@ while ($stack.Count) {
         if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {throw 'Reparse point in evidence output.'}
         if ($item -is [IO.DirectoryInfo]) {$stack.Push($item.FullName);continue}
         if ($item.FullName -eq $longManifest) {continue}
-        $relative=$item.FullName.Substring($longRoot.Length+1).Replace('/','')
+        $relative=$item.FullName.Substring($longRoot.Length+1).Replace('/','\')
         if (-not $seen.ContainsKey($relative)) {$errors.Add('Unlisted file: '+$relative)}
     }
 }
