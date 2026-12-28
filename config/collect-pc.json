@@ -46,6 +46,26 @@
         ],
         "Recurse": true,
         "PathBasis": "User VM output 2026-12-07: standard Documents confirmed for Administrator and EMP-014; collect existing files without assuming a victim subfolder"
+      },
+      {
+        "Name": "windows_temp",
+        "Scope": "Machine",
+        "Path": "C:\\Windows\\Temp",
+        "Patterns": [
+          "*"
+        ],
+        "Recurse": true,
+        "PathBasis": "Machine staging outside user folders: system Temp is a common dropper/payload location (Stage 5 exe); bounded by scan/file limits"
+      },
+      {
+        "Name": "public",
+        "Scope": "Machine",
+        "Path": "C:\\Users\\Public",
+        "Patterns": [
+          "*"
+        ],
+        "Recurse": true,
+        "PathBasis": "Machine staging outside user folders: Public profile is a common staging location for droppers/payloads; bounded by scan/file limits"
       }
     ]
   },
